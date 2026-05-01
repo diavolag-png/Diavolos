@@ -1,0 +1,2671 @@
+<!DOCTYPE html>
+<html lang="el">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="theme-color" content="#050f1f">
+    <meta http-equiv="Permissions-Policy" content="geolocation=*">
+    <link rel="manifest" href="manifest.json">
+    <link rel="apple-touch-icon" href="icon.png">
+    <title>ΨαροΧάρτης · Σαρωνικός</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+    <link href="https://fonts.googleapis.com/css2?family=Tinos:wght@400;700&family=Source+Code+Pro:wght@400;600;700&display=swap" rel="stylesheet">
+    <style>
+        :root{
+            --navy:#050f1f;--ocean:#081828;--surface:#0c1e33;
+            --border:rgba(80,160,220,.28);--accent:#4fb3e8;
+            --gold:#e8c44f;--green:#00e07a;--red:#ff5555;
+            --text:#c8dff0;--muted:#567892;
+        }
+        *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+        html,body{height:100%;width:100%;overflow:hidden;background:var(--navy);
+            font-family:'Tinos',Georgia,serif;color:var(--text);user-select:none;
+            transition:background .3s, color .3s;}
+
+        #map{position:fixed;top:56px;left:0;right:0;bottom:62px;z-index:1;background:#a8c5d8;}
+
+        /* TOP BAR */
+        #topbar{
+            position:fixed;top:0;left:0;right:0;height:56px;z-index:500;
+            background:var(--topbar-bg);
+            border-bottom:1px solid var(--border);
+            display:flex;align-items:center;justify-content:space-between;
+            padding:0 14px;backdrop-filter:blur(12px);
+        }
+        .logo{display:flex;align-items:center;gap:9px;}
+        .logo-icon{font-size:22px;}
+        .logo-text{display:flex;flex-direction:column;}
+        .app-name{font-size:15px;font-weight:700;color:var(--accent);letter-spacing:.05em;line-height:1;}
+        .app-sub{font-size:9px;color:var(--muted);letter-spacing:.14em;text-transform:uppercase;}
+
+        /* GPS pill / depth display in top */
+        #info-top{
+            display:flex;align-items:center;gap:7px;
+            background:rgba(13,32,53,.85);border:1px solid var(--border);
+            border-radius:100px;padding:5px 12px 5px 9px;
+            font-family:'Source Code Pro',monospace;font-size:11px;color:var(--muted);
+            cursor:pointer;transition:all .3s;
+        }
+        #info-top.active{border-color:rgba(0,224,122,.5);color:var(--green);}
+        #info-top.searching{border-color:rgba(232,196,79,.5);color:var(--gold);}
+        #info-top.error{border-color:rgba(255,85,85,.5);color:#ff8888;}
+        .led{width:8px;height:8px;border-radius:50%;background:var(--muted);flex-shrink:0;}
+        #info-top.active    .led{background:var(--green);box-shadow:0 0 6px var(--green);animation:blink 2s infinite;}
+        #info-top.searching .led{background:var(--gold);box-shadow:0 0 6px var(--gold);animation:blink .7s infinite;}
+        #info-top.error     .led{background:var(--red);}
+        @keyframes blink{0%,100%{opacity:1}50%{opacity:.2}}
+
+        /* BOTTOM NAV */
+        #bottomnav{
+            position:fixed;bottom:0;left:0;right:0;height:62px;z-index:500;
+            background:var(--bottomnav-bg);
+            border-top:1px solid var(--border);display:flex;
+            backdrop-filter:blur(14px);
+        }
+        .nav-item{
+            flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;
+            border:none;background:none;color:var(--muted);font-family:'Tinos',serif;
+            font-size:11px;letter-spacing:.04em;cursor:pointer;transition:color .2s;
+            padding-bottom:env(safe-area-inset-bottom,4px);
+        }
+        .nav-item svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.8;}
+        .nav-item.active{color:var(--accent);}
+        .nav-item:active{opacity:.65;}
+
+        /* === BIG MARK BUTTON (το βασικό κουμπί ψαρέματος) === */
+        #btn-mark{
+            position:fixed;left:50%;bottom:84px;transform:translateX(-50%);
+            z-index:450;
+            background:linear-gradient(180deg,#e8c44f,#c89a2a);
+            color:#1a1000;border:3px solid #fff8d8;
+            border-radius:100px;padding:14px 28px;
+            font-family:'Tinos',serif;font-size:17px;font-weight:700;
+            letter-spacing:.04em;cursor:pointer;
+            box-shadow:0 6px 20px rgba(232,196,79,.4),0 2px 8px rgba(0,0,0,.5);
+            display:flex;align-items:center;gap:10px;transition:all .15s;
+            min-width:240px;justify-content:center;
+        }
+        #btn-mark:active{transform:translateX(-50%) scale(.95);box-shadow:0 3px 10px rgba(232,196,79,.4);}
+        #btn-mark:disabled{
+            background:linear-gradient(180deg,#3a4a5a,#28323e);
+            color:#778899;border-color:#445566;
+            box-shadow:none;cursor:not-allowed;
+        }
+        #btn-mark .fish-emoji{font-size:22px;}
+
+        /* CENTER + ZOOM */
+        .fab{
+            position:fixed;z-index:400;background:var(--fab-bg);
+            border:1px solid var(--border);border-radius:10px;
+            display:flex;align-items:center;justify-content:center;
+            cursor:pointer;backdrop-filter:blur(10px);
+            transition:all .18s;color:var(--accent);
+        }
+        .fab:active{opacity:.7;transform:scale(.93);}
+        .fab svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.8;}
+
+        #btn-zoom-in {right:14px;bottom:158px;width:48px;height:48px;}
+        #btn-zoom-out{right:14px;bottom:104px;width:48px;height:48px;}
+        #btn-center  {
+            right:14px;bottom:212px;width:48px;height:48px;
+            color:var(--gold);border-color:rgba(232,196,79,.4);
+        }
+        #btn-center.has-loc{
+            background:rgba(232,196,79,.15);border-color:rgba(232,196,79,.7);
+            box-shadow:0 0 14px rgba(232,196,79,.25);
+        }
+
+        #btn-layers {left:14px;bottom:158px;width:48px;height:48px;}
+        #btn-wind   {left:14px;bottom:212px;width:48px;height:48px;color:#88ccdd;border-color:rgba(136,204,221,.45);}
+        #btn-wind.active{
+            background:rgba(136,204,221,.2);border-color:rgba(136,204,221,.8);
+            box-shadow:0 0 14px rgba(136,204,221,.3);color:#bbeeff;
+        }
+        #btn-theme  {left:14px;bottom:266px;width:48px;height:48px;color:var(--gold);border-color:rgba(232,196,79,.45);}
+
+        /* ════════════ DAY THEME (φωτεινό για ήλιο) ════════════ */
+        body.theme-day{
+            background:#e8eef5;color:#0a1a2c;
+        }
+        body.theme-day #map{ background:#cce0f0; }
+        body.theme-day .leaflet-container{ background:#cce0f0; }
+        body.theme-day #topbar{
+            background:linear-gradient(180deg,rgba(255,255,255,.98),rgba(245,248,252,.95)) !important;
+            border-bottom:1px solid rgba(20,60,110,.25) !important;
+        }
+        body.theme-day .app-name{ color:#0066cc !important; }
+        body.theme-day .app-sub{ color:#445566 !important; }
+        body.theme-day #bottomnav{
+            background:linear-gradient(0deg,rgba(255,255,255,.98),rgba(245,248,252,.95)) !important;
+            border-top:1px solid rgba(20,60,110,.25) !important;
+        }
+        body.theme-day .nav-item{ color:#445566 !important; }
+        body.theme-day .nav-item.active{ color:#0066cc !important; }
+        body.theme-day .fab{
+            background:rgba(255,255,255,.97) !important;
+            border-color:rgba(20,60,110,.4) !important;
+            box-shadow:0 2px 8px rgba(0,0,0,.18);
+            color:#0066cc !important;
+        }
+        body.theme-day #btn-center{ color:#cc7700 !important; border-color:rgba(204,119,0,.5) !important; }
+        body.theme-day #btn-center.has-loc{ background:rgba(255,200,80,.25) !important; }
+        body.theme-day #btn-add-wp{
+            color:#cc7700 !important; border-color:rgba(204,119,0,.5) !important;
+            background:rgba(255,250,235,.97) !important;
+        }
+        body.theme-day #btn-mark{
+            background:linear-gradient(180deg,#ffcc44,#cc7700) !important;
+            color:#1a1000 !important; border-color:#fff !important;
+        }
+        body.theme-day #btn-track{ color:#cc4422 !important; border-color:rgba(204,68,34,.5) !important; }
+        body.theme-day #btn-wind{ color:#0066cc !important; border-color:rgba(0,102,204,.5) !important; }
+        body.theme-day #btn-wind.active{ background:rgba(0,102,204,.18) !important; }
+        body.theme-day #btn-theme{ color:#cc7700 !important; }
+        body.theme-day #btn-ruler{ color:#445566 !important; }
+        body.theme-day #compass{
+            background:rgba(255,255,255,.95) !important;
+            border-color:rgba(20,60,110,.4) !important;
+        }
+        body.theme-day #info-strip, body.theme-day #info-top, body.theme-day #goto-banner,
+        body.theme-day #ruler-info, body.theme-day #speed-display, body.theme-day #toast,
+        body.theme-day #wind-strip{
+            background:rgba(255,255,255,.95) !important;
+            border-color:rgba(20,60,110,.35) !important;
+            color:#0a1a2c !important;
+        }
+        body.theme-day #info-top{ color:#0066cc !important; }
+        body.theme-day #info-top.active{ color:#008844 !important; border-color:rgba(0,136,68,.6) !important; }
+        body.theme-day #info-top.searching{ color:#cc7700 !important; }
+        body.theme-day #depth-val{ color:#0066cc !important; font-weight:700 !important; }
+        body.theme-day #depth-val.deep, body.theme-day #depth-val.shallow, body.theme-day #depth-val.vshallow{ color:#003a7a !important; }
+        body.theme-day #coord-val{ color:#445566 !important; }
+        body.theme-day .panel{ background:rgba(248,250,253,.99) !important; }
+        body.theme-day .panel-title{ color:#0066cc !important; border-color:rgba(20,60,110,.25) !important; }
+        body.theme-day .info-sect, body.theme-day .moon-card, body.theme-day .weather-card,
+        body.theme-day .wp-card, body.theme-day .stat-card, body.theme-day .download-card{
+            background:#ffffff !important;
+            border-color:rgba(20,60,110,.25) !important;
+            box-shadow:0 1px 4px rgba(0,0,0,.06);
+        }
+        body.theme-day .info-sect h3, body.theme-day .moon-card h3,
+        body.theme-day .weather-card h3, body.theme-day .download-card h3{ color:#0066cc !important; }
+        body.theme-day .info-row{ color:#0a1a2c !important; }
+        body.theme-day .info-row .lbl{ color:#445566 !important; }
+        body.theme-day .wp-name{ color:#0a1a2c !important; }
+        body.theme-day .wp-coords, body.theme-day .wp-date{ color:#445566 !important; }
+        body.theme-day .wp-depth{ color:#0066cc !important; }
+        body.theme-day .stat-val{ color:#0066cc !important; }
+        body.theme-day .stat-lbl{ color:#445566 !important; }
+        body.theme-day .field-input{
+            background:#f5f8fb !important; color:#0a1a2c !important;
+            border-color:rgba(20,60,110,.3) !important;
+        }
+        body.theme-day .modal-box, body.theme-day .gps-dbox{
+            background:#ffffff !important;
+            border-color:rgba(20,60,110,.4) !important;
+            box-shadow:0 4px 24px rgba(0,0,0,.25);
+        }
+        body.theme-day .modal-title{ color:#cc7700 !important; }
+        body.theme-day .field-lbl{ color:#445566 !important; }
+        body.theme-day .meta-val{ color:#0066cc !important; }
+        body.theme-day .meta-card{ background:#f5f8fb !important; }
+        body.theme-day .filter-chip{
+            background:#eef3f8 !important; color:#0a1a2c !important;
+            border-color:rgba(20,60,110,.25) !important;
+        }
+        body.theme-day .filter-chip.active{
+            background:rgba(0,102,204,.15) !important;
+            border-color:rgba(0,102,204,.6) !important;
+            color:#0066cc !important;
+        }
+        body.theme-day .tag-btn{
+            background:#eef3f8 !important; color:#0a1a2c !important;
+            border-color:rgba(20,60,110,.25) !important;
+        }
+        body.theme-day .leaflet-tile{ filter:contrast(1.05) saturate(1.1); }
+        body.theme-day .btn-icon{
+            background:#f5f8fb !important; color:#0066cc !important;
+            border-color:rgba(20,60,110,.3) !important;
+        }
+        body.theme-day .btn-icon.danger{ color:#cc2222 !important; }
+
+        /* COMPASS - functional */
+        #compass{
+            position:fixed;left:14px;top:70px;z-index:400;width:54px;height:54px;
+            background:rgba(5,15,31,.92);border:1px solid var(--border);border-radius:50%;
+            display:flex;flex-direction:column;align-items:center;justify-content:center;
+            backdrop-filter:blur(8px);cursor:pointer;
+            transition:transform .15s;
+        }
+        #compass:active{transform:scale(.95);}
+        #compass.active{border-color:rgba(232,196,79,.5);box-shadow:0 0 12px rgba(232,196,79,.18);}
+        #compass-degrees{
+            position:absolute;bottom:-15px;left:50%;transform:translateX(-50%);
+            font-family:'Source Code Pro',monospace;font-size:9px;
+            color:var(--gold);background:rgba(5,15,31,.92);
+            padding:1px 6px;border-radius:8px;border:1px solid var(--border);
+            white-space:nowrap;
+        }
+        /* SPEED & HEADING display */
+        #speed-display{
+            position:fixed;left:14px;top:140px;z-index:400;
+            background:rgba(5,15,31,.92);border:1px solid var(--border);
+            border-radius:12px;padding:7px 12px;
+            display:none;flex-direction:column;align-items:center;
+            backdrop-filter:blur(8px);min-width:60px;
+        }
+        #speed-display.show{display:flex;}
+        #speed-val{
+            font-family:'Source Code Pro',monospace;
+            font-size:18px;font-weight:700;color:var(--accent);
+            line-height:1;
+        }
+        #speed-unit{
+            font-size:8px;color:var(--muted);
+            text-transform:uppercase;letter-spacing:.1em;
+            margin-top:2px;
+        }
+        /* TRACK button */
+        #btn-track{
+            right:14px;bottom:266px;width:48px;height:48px;
+            color:#ff8866;border-color:rgba(255,136,102,.4);
+        }
+        #btn-track.recording{
+            background:rgba(255,80,40,.18);border-color:rgba(255,80,40,.7);
+            color:#ff7755;animation:recPulse 1.5s infinite;
+        }
+        @keyframes recPulse{
+            0%,100%{box-shadow:0 0 0 0 rgba(255,80,40,.4);}
+            50%{box-shadow:0 0 0 10px rgba(255,80,40,0);}
+        }
+        /* Track polylines on map: handled via Leaflet */
+
+        /* PANELS */
+        .panel{
+            position:fixed;top:56px;left:0;right:0;bottom:62px;z-index:450;
+            background:var(--panel-bg);overflow-y:auto;
+            padding:20px 16px;display:none;animation:slideUp .2s ease;
+        }
+        .panel.open{display:block;}
+        @keyframes slideUp{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:translateY(0)}}
+
+        .panel-title{
+            font-size:18px;font-weight:700;color:var(--accent);
+            display:flex;align-items:center;justify-content:space-between;gap:10px;
+            margin-bottom:14px;padding-bottom:12px;border-bottom:1px solid var(--border);
+        }
+        .panel-actions{display:flex;gap:6px;}
+        .panel-action-btn{
+            background:rgba(79,179,232,.1);border:1px solid var(--border);
+            border-radius:8px;padding:6px 11px;font-size:11px;color:var(--accent);
+            cursor:pointer;font-family:'Tinos',serif;
+        }
+        .panel-action-btn:active{background:rgba(79,179,232,.25);}
+
+        /* WP CARDS */
+        .wp-card{
+            background:var(--surface);border:1px solid var(--border);
+            border-radius:12px;padding:13px 14px;margin-bottom:10px;
+            display:flex;align-items:center;gap:12px;
+        }
+        .wp-icon{
+            width:38px;height:38px;border-radius:50%;flex-shrink:0;
+            background:rgba(232,196,79,.1);border:1px solid rgba(232,196,79,.3);
+            display:flex;align-items:center;justify-content:center;font-size:18px;
+        }
+        .wp-card[data-fish="1"] .wp-icon{
+            background:rgba(255,160,40,.15);border-color:rgba(255,160,40,.45);
+        }
+        .wp-body{flex:1;min-width:0;}
+        .wp-name{font-size:14px;font-weight:700;color:#ddeeff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+        .wp-fish{font-size:11px;color:#ffaa44;margin-top:2px;font-style:italic;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+        .wp-coords{font-family:'Source Code Pro',monospace;font-size:10px;color:var(--muted);margin-top:3px;}
+        .wp-depth{font-family:'Source Code Pro',monospace;font-size:10px;color:#4fb3e8;margin-top:2px;font-weight:600;}
+        .wp-date{font-size:10px;color:#3a5a72;margin-top:2px;}
+        .wp-actions{display:flex;flex-direction:column;gap:6px;}
+        .btn-icon{
+            width:34px;height:34px;border-radius:8px;
+            border:1px solid var(--border);background:rgba(8,24,40,.6);
+            color:var(--accent);cursor:pointer;display:flex;align-items:center;justify-content:center;
+            font-size:14px;transition:all .15s;
+        }
+        .btn-icon:active{background:rgba(79,179,232,.2);}
+        .btn-icon.danger{color:var(--red);border-color:rgba(255,85,85,.25);}
+        .btn-icon.danger:active{background:rgba(255,85,85,.15);}
+
+        .empty-state{text-align:center;padding:52px 20px;color:var(--muted);}
+        .empty-state .ei{font-size:48px;margin-bottom:14px;opacity:.4;}
+        .empty-state p{font-size:15px;margin-bottom:6px;}
+        .empty-state small{font-size:12px;opacity:.7;line-height:1.5;}
+
+        /* INFO PANEL */
+        .info-sect{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:14px;margin-bottom:12px;}
+        .info-sect h3{font-size:11px;text-transform:uppercase;letter-spacing:.12em;color:var(--accent);margin-bottom:10px;}
+        .info-row{
+            display:flex;align-items:flex-start;gap:10px;
+            padding:6px 0;border-bottom:1px solid rgba(80,160,220,.07);
+            font-size:13px;color:var(--text);line-height:1.45;
+        }
+        .info-row:last-child{border-bottom:none;}
+        .info-row .lbl{color:var(--muted);min-width:90px;flex-shrink:0;font-size:12px;}
+        .warn-box{
+            background:rgba(232,196,79,.08);border:1px solid rgba(232,196,79,.25);
+            border-radius:10px;padding:12px 14px;font-size:12px;color:#bba26b;line-height:1.6;margin-top:6px;
+        }
+
+        /* MODAL */
+        #modal-bg{
+            position:fixed;inset:0;z-index:800;background:rgba(0,0,0,.7);
+            display:none;align-items:flex-end;justify-content:center;padding:0;
+            backdrop-filter:blur(5px);
+        }
+        #modal-bg.open{display:flex;}
+        .modal-box{
+            background:var(--ocean);border:1px solid rgba(79,179,232,.4);
+            border-radius:18px 18px 0 0;padding:22px 18px 24px;
+            width:100%;max-width:500px;
+            animation:slideUpModal .25s cubic-bezier(.34,1.56,.64,1);
+            padding-bottom:calc(24px + env(safe-area-inset-bottom,0px));
+        }
+        @keyframes slideUpModal{from{transform:translateY(100%)}to{transform:translateY(0)}}
+
+        .modal-header{
+            display:flex;align-items:center;gap:12px;margin-bottom:16px;
+        }
+        .modal-icon{
+            width:46px;height:46px;border-radius:50%;
+            background:rgba(232,196,79,.15);border:2px solid rgba(232,196,79,.5);
+            display:flex;align-items:center;justify-content:center;font-size:24px;flex-shrink:0;
+        }
+        .modal-title{font-size:18px;font-weight:700;color:var(--gold);line-height:1.2;}
+        .modal-subtitle{font-size:11px;color:var(--muted);font-family:'Source Code Pro',monospace;margin-top:3px;}
+
+        .meta-grid{
+            display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px;
+        }
+        .meta-card{
+            background:rgba(5,15,31,.6);border:1px solid var(--border);
+            border-radius:10px;padding:10px;text-align:center;
+        }
+        .meta-card .meta-lbl{font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.1em;margin-bottom:4px;}
+        .meta-card .meta-val{font-family:'Source Code Pro',monospace;font-size:14px;font-weight:600;color:var(--accent);}
+        .meta-card.depth .meta-val{color:#4fb3e8;}
+
+        .field-lbl{font-size:11px;text-transform:uppercase;letter-spacing:.1em;color:var(--muted);margin-bottom:6px;}
+        .field-group{margin-bottom:12px;}
+        .field-input{
+            width:100%;background:rgba(5,15,31,.8);border:1px solid var(--border);
+            border-radius:10px;padding:11px 12px;color:var(--text);
+            font-family:'Tinos',serif;font-size:14px;outline:none;
+        }
+        .field-input:focus{border-color:rgba(79,179,232,.6);}
+        .field-input.err{border-color:rgba(255,85,85,.6);}
+        .field-input::placeholder{color:var(--muted);opacity:.6;}
+
+        .quick-tags{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px;}
+        .tag-btn{
+            background:rgba(79,179,232,.08);border:1px solid var(--border);
+            border-radius:100px;padding:6px 12px;color:var(--text);
+            font-family:'Tinos',serif;font-size:12px;cursor:pointer;
+            transition:all .15s;
+        }
+        .tag-btn:active{background:rgba(79,179,232,.25);}
+        .tag-btn.fish{
+            background:rgba(255,160,40,.1);border-color:rgba(255,160,40,.3);color:#ffb866;
+        }
+        .tag-btn.fish:active{background:rgba(255,160,40,.25);}
+
+        .modal-btns{display:flex;gap:10px;}
+        .btn-cancel,.btn-save{
+            flex:1;padding:13px;border-radius:11px;cursor:pointer;
+            font-family:'Tinos',serif;font-size:15px;font-weight:700;
+            border:1px solid;transition:all .15s;
+        }
+        .btn-cancel{background:transparent;border-color:var(--border);color:var(--muted);}
+        .btn-save{background:rgba(232,196,79,.18);border-color:rgba(232,196,79,.6);color:var(--gold);}
+        .btn-save:active{background:rgba(232,196,79,.32);}
+
+        /* GPS DIALOG */
+        #gps-dialog{
+            position:fixed;inset:0;z-index:900;background:rgba(0,0,0,.78);
+            display:none;align-items:center;justify-content:center;padding:20px;
+            backdrop-filter:blur(6px);
+        }
+        #gps-dialog.open{display:flex;}
+        .gps-dbox{
+            background:var(--ocean);border:1px solid rgba(79,179,232,.4);
+            border-radius:18px;padding:28px 22px;width:100%;max-width:360px;
+            text-align:center;animation:slideUpModal .25s ease;
+        }
+        .gps-dbox .dicon{font-size:52px;margin-bottom:14px;}
+        .gps-dbox h2{font-size:18px;color:var(--accent);margin-bottom:10px;}
+        .gps-dbox p{font-size:13px;color:var(--text);line-height:1.6;margin-bottom:16px;}
+        .gps-steps{
+            background:rgba(5,15,31,.6);border:1px solid var(--border);
+            border-radius:10px;padding:13px 15px;margin-bottom:18px;
+            text-align:left;font-size:12px;color:var(--muted);line-height:2;
+        }
+        .gps-steps b{color:var(--text);}
+        .btn-retry{
+            width:100%;padding:13px;border-radius:11px;
+            background:rgba(79,179,232,.18);border:1px solid rgba(79,179,232,.5);
+            color:var(--accent);font-family:'Tinos',serif;font-size:15px;font-weight:700;
+            cursor:pointer;margin-bottom:10px;
+        }
+        .btn-dismiss{
+            width:100%;padding:11px;border-radius:11px;background:transparent;
+            border:1px solid var(--border);color:var(--muted);
+            font-family:'Tinos',serif;font-size:14px;cursor:pointer;
+        }
+
+        /* LAYERS MENU */
+        #layers-menu{
+            position:fixed;left:14px;bottom:212px;z-index:460;
+            background:rgba(5,15,31,.97);border:1px solid var(--border);
+            border-radius:12px;padding:8px;
+            display:none;flex-direction:column;gap:4px;
+            backdrop-filter:blur(14px);box-shadow:0 8px 32px rgba(0,0,0,.5);
+            animation:slideUpModal .15s ease;
+        }
+        #layers-menu.open{display:flex;}
+        .layer-btn{
+            display:flex;align-items:center;gap:10px;padding:10px 14px;
+            border-radius:8px;border:1px solid transparent;cursor:pointer;
+            background:transparent;color:var(--text);font-family:'Tinos',serif;
+            font-size:13px;white-space:nowrap;transition:all .15s;
+        }
+        .layer-btn.active{background:rgba(79,179,232,.12);border-color:rgba(79,179,232,.3);color:var(--accent);}
+        .ldot{width:10px;height:10px;border-radius:50%;flex-shrink:0;}
+
+        /* TOAST */
+        #toast{
+            position:fixed;top:68px;left:50%;
+            transform:translateX(-50%) translateY(-8px);
+            background:rgba(8,20,36,.97);border:1px solid var(--border);
+            border-radius:20px;padding:9px 18px;font-size:13px;color:var(--text);
+            z-index:700;opacity:0;transition:all .28s;pointer-events:none;white-space:nowrap;
+            font-family:'Tinos',serif;
+        }
+        #toast.show{opacity:1;transform:translateX(-50%) translateY(0);}
+        #toast.success{border-color:rgba(0,224,122,.5);background:rgba(0,40,20,.96);}
+
+        /* Mark pulse animation when GPS active */
+        @keyframes pulseRing{
+            0%{box-shadow:0 0 0 0 rgba(232,196,79,.7),0 6px 20px rgba(232,196,79,.4);}
+            70%{box-shadow:0 0 0 18px rgba(232,196,79,0),0 6px 20px rgba(232,196,79,.4);}
+            100%{box-shadow:0 0 0 0 rgba(232,196,79,0),0 6px 20px rgba(232,196,79,.4);}
+        }
+        #btn-mark.ready{animation:pulseRing 2.5s infinite;}
+
+        /* OFFLINE UI */
+        .offline-status{
+            display:flex;align-items:center;gap:6px;
+            padding:7px 11px;background:rgba(5,15,31,.6);
+            border:1px solid var(--border);border-radius:10px;
+            font-family:'Source Code Pro',monospace;font-size:11px;
+            color:var(--muted);margin-bottom:10px;
+        }
+        .offline-status.online{color:var(--green);border-color:rgba(0,224,122,.3);}
+        .offline-status.offline{color:#ff8866;border-color:rgba(255,136,102,.4);}
+        .offline-status .dot{width:7px;height:7px;border-radius:50%;background:currentColor;}
+
+        .download-card{
+            background:var(--surface);border:1px solid rgba(232,196,79,.3);
+            border-radius:12px;padding:16px;margin-bottom:12px;
+        }
+        .download-card h3{font-size:13px;color:var(--gold);margin-bottom:6px;display:flex;align-items:center;gap:6px;}
+        .download-card p{font-size:12px;color:var(--muted);line-height:1.6;margin-bottom:12px;}
+
+        .dl-progress{
+            background:rgba(5,15,31,.6);border:1px solid var(--border);
+            border-radius:10px;padding:10px 12px;margin-bottom:10px;
+            display:none;
+        }
+        .dl-progress.show{display:block;}
+        .dl-bar-wrap{
+            background:rgba(5,15,31,.5);border-radius:6px;height:8px;
+            overflow:hidden;margin:6px 0 4px;
+        }
+        .dl-bar{
+            background:linear-gradient(90deg,var(--gold),#ffd97a);
+            height:100%;width:0;transition:width .3s;border-radius:6px;
+        }
+        .dl-status-text{font-size:11px;color:var(--muted);font-family:'Source Code Pro',monospace;}
+
+        .btn-download,.btn-clear{
+            width:100%;padding:11px;border-radius:10px;cursor:pointer;
+            font-family:'Tinos',serif;font-size:13px;font-weight:700;
+            border:1px solid;transition:all .15s;
+            display:flex;align-items:center;justify-content:center;gap:7px;
+            margin-top:8px;
+        }
+        .btn-download{background:rgba(232,196,79,.15);border-color:rgba(232,196,79,.5);color:var(--gold);}
+        .btn-download:active{background:rgba(232,196,79,.3);}
+        .btn-download:disabled{opacity:.4;cursor:not-allowed;}
+        .btn-clear{background:rgba(255,85,85,.1);border-color:rgba(255,85,85,.35);color:#ff8888;font-size:12px;}
+        .btn-clear:active{background:rgba(255,85,85,.2);}
+
+
+        /* GO-TO navigation */
+        #goto-banner{
+            position:fixed;top:60px;left:50%;transform:translateX(-50%);z-index:430;
+            background:linear-gradient(180deg,#0c2340,#081828);
+            border:1px solid rgba(232,196,79,.6);border-radius:12px;
+            padding:8px 14px;display:none;align-items:center;gap:10px;
+            box-shadow:0 4px 16px rgba(0,0,0,.5);
+            font-family:'Source Code Pro',monospace;
+            min-width:240px;max-width:90vw;
+        }
+        #goto-banner.show{display:flex;}
+        .goto-arrow{
+            width:32px;height:32px;border-radius:50%;
+            background:rgba(232,196,79,.18);border:1px solid rgba(232,196,79,.5);
+            display:flex;align-items:center;justify-content:center;
+            transition:transform .2s;flex-shrink:0;
+        }
+        .goto-info{flex:1;font-size:11px;color:var(--text);line-height:1.4;}
+        .goto-info .gname{font-weight:700;color:var(--gold);font-size:12px;font-family:'Tinos',serif;}
+        .goto-close{
+            width:26px;height:26px;border-radius:50%;
+            background:transparent;border:1px solid var(--border);
+            color:var(--muted);cursor:pointer;font-size:14px;line-height:1;flex-shrink:0;
+        }
+        /* Weather card */
+        .weather-card{
+            background:linear-gradient(135deg,#0c2340,#081828);
+            border:1px solid var(--border);border-radius:12px;
+            padding:14px;margin-bottom:12px;
+        }
+        .weather-card h3{font-size:11px;text-transform:uppercase;letter-spacing:.12em;color:var(--accent);margin-bottom:10px;display:flex;align-items:center;gap:6px;}
+        .weather-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px;}
+        .weather-cell{
+            background:rgba(5,15,31,.55);border:1px solid var(--border);
+            border-radius:9px;padding:9px;text-align:center;
+        }
+        .w-lbl{font-size:9px;color:var(--muted);text-transform:uppercase;letter-spacing:.1em;margin-bottom:3px;}
+        .w-val{font-family:'Source Code Pro',monospace;font-weight:700;font-size:14px;color:var(--text);}
+        .w-val.wind{color:#7dd0f0;}
+        .w-val.wave{color:#aaf088;}
+        .w-val.temp{color:#ffaa66;}
+        .w-sub{font-size:9px;color:var(--muted);margin-top:2px;}
+        .weather-refresh{
+            background:transparent;border:none;color:var(--muted);font-size:10px;
+            cursor:pointer;font-family:'Tinos',serif;text-decoration:underline;
+        }
+        /* Moon / solunar */
+        .moon-card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:14px;margin-bottom:12px;}
+        .moon-card h3{font-size:11px;text-transform:uppercase;letter-spacing:.12em;color:var(--accent);margin-bottom:10px;}
+        .moon-row{display:flex;align-items:center;gap:12px;padding:6px 0;font-size:13px;border-bottom:1px solid rgba(80,160,220,.07);}
+        .moon-row:last-child{border-bottom:none;}
+        .moon-emoji{font-size:22px;}
+        .moon-info{flex:1;}
+        .moon-info b{color:var(--text);}
+        .moon-info small{color:var(--muted);font-size:11px;}
+        .solunar-bar{
+            display:flex;height:24px;border-radius:6px;overflow:hidden;margin-top:8px;
+            border:1px solid var(--border);
+        }
+        .solunar-cell{
+            flex:1;display:flex;align-items:center;justify-content:center;
+            font-family:'Source Code Pro',monospace;font-size:9px;color:#fff;font-weight:700;
+            position:relative;
+        }
+        .sl-poor{background:#1a3045;}
+        .sl-fair{background:#2a6080;}
+        .sl-good{background:#3a9050;}
+        .sl-best{background:#d09020;}
+        /* Filter chips */
+        .filter-bar{
+            display:flex;gap:6px;overflow-x:auto;padding:4px 0 12px;
+            scrollbar-width:none;
+        }
+        .filter-bar::-webkit-scrollbar{display:none;}
+        .filter-chip{
+            background:rgba(79,179,232,.08);border:1px solid var(--border);
+            border-radius:100px;padding:7px 13px;color:var(--text);
+            font-family:'Tinos',serif;font-size:12px;cursor:pointer;
+            white-space:nowrap;transition:all .15s;flex-shrink:0;
+        }
+        .filter-chip.active{background:rgba(79,179,232,.2);border-color:rgba(79,179,232,.5);color:var(--accent);}
+        /* Stats */
+        .stats-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px;}
+        .stat-card{
+            background:var(--surface);border:1px solid var(--border);
+            border-radius:12px;padding:13px;text-align:center;
+        }
+        .stat-icon{font-size:24px;margin-bottom:4px;}
+        .stat-val{font-family:'Source Code Pro',monospace;font-size:18px;font-weight:700;color:var(--accent);}
+        .stat-lbl{font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.1em;margin-top:3px;}
+        /* Photos */
+        .photo-input{display:none;}
+        .photo-thumb{
+            width:60px;height:60px;border-radius:8px;object-fit:cover;
+            border:1px solid var(--border);
+        }
+        .photo-add-btn{
+            background:rgba(79,179,232,.1);border:1px dashed var(--border);
+            border-radius:10px;padding:11px;width:100%;
+            color:var(--accent);font-family:'Tinos',serif;font-size:13px;
+            cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px;
+        }
+        .wp-photo-row{margin-top:6px;}
+        /* Ruler */
+        #btn-ruler{
+            right:14px;bottom:320px;width:48px;height:48px;
+            color:#aaccdd;border-color:rgba(170,204,221,.4);
+        }
+        #btn-ruler.active{
+            background:rgba(170,204,221,.18);border-color:rgba(170,204,221,.7);
+            box-shadow:0 0 12px rgba(170,204,221,.25);
+        }
+        #ruler-info{
+            position:fixed;top:60px;left:50%;transform:translateX(-50%);z-index:430;
+            background:rgba(8,20,36,.97);border:1px solid var(--border);
+            border-radius:12px;padding:8px 14px;display:none;
+            font-family:'Source Code Pro',monospace;font-size:12px;color:var(--accent);
+            box-shadow:0 4px 16px rgba(0,0,0,.5);
+        }
+        #ruler-info.show{display:block;}
+        /* Buttons in info-card */
+        .feature-btn{
+            width:100%;padding:11px;border-radius:10px;cursor:pointer;
+            font-family:'Tinos',serif;font-size:13px;font-weight:600;
+            border:1px solid;transition:all .15s;
+            display:flex;align-items:center;justify-content:center;gap:7px;
+            margin-top:8px;
+        }
+        .feature-btn.primary{background:rgba(79,179,232,.15);border-color:rgba(79,179,232,.5);color:var(--accent);}
+        .feature-btn.gold{background:rgba(232,196,79,.15);border-color:rgba(232,196,79,.5);color:var(--gold);}
+        .feature-btn:active{filter:brightness(1.2);}
+
+        /* Leaflet */
+        .leaflet-control-zoom{display:none!important;}
+        .leaflet-control-scale-line{
+            background:rgba(5,15,31,.75)!important;border:1px solid var(--border)!important;
+            border-top:none!important;color:var(--muted)!important;font-size:10px!important;
+        }
+        .leaflet-control-attribution{
+            background:rgba(5,15,31,.7)!important;color:#334455!important;font-size:8px!important;
+        }
+        .leaflet-control-attribution a{color:#446677!important;}
+        .leaflet-popup-content-wrapper{border-radius:10px!important;}
+    </style>
+</head>
+<body>
+
+<div id="topbar">
+    <div class="logo">
+        <span class="logo-icon">🎣</span>
+        <div class="logo-text">
+            <span class="app-name">ΨαροΧάρτης</span>
+            <span class="app-sub">Σαρωνικός · Σαλαμίνα</span>
+        </div>
+    </div>
+    <div id="info-top" onclick="onInfoTopClick()">
+        <div class="led"></div>
+        <span id="info-top-text">Έναρξη GPS…</span>
+    </div>
+</div>
+
+<div id="map"></div>
+
+<!-- Wind info strip -->
+<div id="wind-strip">
+    <span class="arrow" id="wind-arrow">↓</span>
+    <span id="wind-strip-text">— kn</span>
+</div>
+
+<!-- GO-TO banner -->
+<div id="goto-banner">
+    <div class="goto-arrow" id="goto-arrow">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#e8c44f" stroke-width="2"><path d="M12 2L8 12h3v10h2V12h3z"/></svg>
+    </div>
+    <div class="goto-info">
+        <div class="gname" id="goto-name">—</div>
+        <div id="goto-stats">—</div>
+    </div>
+    <button class="goto-close" onclick="stopGoTo()">×</button>
+</div>
+
+<!-- Ruler info -->
+<div id="ruler-info">📏 <span id="ruler-text">Πάτα 2 σημεία στον χάρτη</span></div>
+
+<!-- Hidden photo input -->
+<input type="file" id="photo-input" class="photo-input" accept="image/*" capture="environment" onchange="onPhotoChosen(event)"/>
+
+<!-- Compass (functional) -->
+<div id="compass" onclick="requestCompassPermission()" title="Πυξίδα">
+    <svg id="compass-svg" width="40" height="40" viewBox="0 0 40 40" fill="none">
+        <circle cx="20" cy="20" r="19" stroke="rgba(79,179,232,0.3)" stroke-width="1"/>
+        <g id="compass-rose" style="transform-origin:20px 20px;transition:transform .15s linear;">
+            <polygon points="20,3 23,18 20,15 17,18" fill="#ff5555"/>
+            <polygon points="20,37 23,22 20,25 17,22" fill="rgba(200,223,240,0.55)"/>
+            <polygon points="3,20 18,17 15,20 18,23"  fill="rgba(200,223,240,0.55)"/>
+            <polygon points="37,20 22,17 25,20 22,23" fill="rgba(200,223,240,0.55)"/>
+            <text x="20" y="9.5"  text-anchor="middle" fill="#ff5555" font-size="6" font-weight="bold" font-family="serif">Β</text>
+            <text x="20" y="34"   text-anchor="middle" fill="rgba(200,223,240,0.7)" font-size="5.5" font-family="serif">Ν</text>
+            <text x="6"  y="22"   text-anchor="middle" fill="rgba(200,223,240,0.7)" font-size="5.5" font-family="serif">Δ</text>
+            <text x="34" y="22"   text-anchor="middle" fill="rgba(200,223,240,0.7)" font-size="5.5" font-family="serif">Α</text>
+        </g>
+        <circle cx="20" cy="20" r="2.5" fill="rgba(232,196,79,.7)"/>
+    </svg>
+    <div id="compass-degrees">—°</div>
+</div>
+
+<!-- FABs -->
+<button class="fab" id="btn-theme" onclick="toggleTheme()" title="Εναλλαγή φόντου">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+        <circle cx="12" cy="12" r="4"/>
+        <path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.4 1.4M17.6 17.6L19 19M5 19l1.4-1.4M17.6 6.4L19 5"/>
+    </svg>
+</button>
+<button class="fab" id="btn-ruler" onclick="toggleRuler()" title="Μέτρηση απόστασης">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+        <path d="M2 16l16-13 4 5-16 13z"/>
+        <line x1="6" y1="9" x2="8" y2="11"/><line x1="9" y1="6" x2="11" y2="8"/>
+        <line x1="12" y1="14" x2="14" y2="16"/><line x1="15" y1="11" x2="17" y2="13"/>
+    </svg>
+</button>
+<button class="fab" id="btn-track" onclick="toggleTracking()" title="Καταγραφή διαδρομής">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+        <circle cx="12" cy="12" r="3.5" fill="currentColor"/>
+        <path d="M12 2v3M12 19v3M2 12h3M19 12h3M5.6 5.6l2 2M16.4 16.4l2 2M5.6 18.4l2-2M16.4 7.6l2-2"/>
+    </svg>
+</button>
+<!-- Speed & heading display when GPS active -->
+<div id="speed-display">
+    <div id="speed-val">0.0</div>
+    <div id="speed-unit">κόμβοι</div>
+</div>
+<button class="fab" id="btn-center"   onclick="centerOnMe()" title="Πήγαινε στη θέση μου">
+    <svg viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="3" fill="currentColor"/>
+        <path d="M12 2v4M12 18v4M2 12h4M18 12h4"/>
+        <circle cx="12" cy="12" r="7" stroke-dasharray="2 4"/>
+    </svg>
+</button>
+<button class="fab" id="btn-zoom-in"  onclick="map.zoomIn()">
+    <svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+</button>
+<button class="fab" id="btn-zoom-out" onclick="map.zoomOut()">
+    <svg viewBox="0 0 24 24"><line x1="5" y1="12" x2="19" y2="12"/></svg>
+</button>
+<button class="fab" id="btn-wind" onclick="toggleWindLayer()" title="Άνεμοι">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+        <path d="M3 8h11a3 3 0 1 0 -3 -3"/>
+        <path d="M3 13h17a3 3 0 1 1 -3 3"/>
+        <path d="M3 18h8"/>
+    </svg>
+</button>
+<button class="fab" id="btn-layers"   onclick="toggleLayersMenu()">
+    <svg viewBox="0 0 24 24"><polygon points="12 2 22 8.5 12 15 2 8.5 12 2"/><polyline points="2 15.5 12 22 22 15.5"/><polyline points="2 12 12 18.5 22 12"/></svg>
+</button>
+
+<!-- BIG MARK BUTTON -->
+<button id="btn-mark" onclick="markCurrentLocation()" disabled>
+    <span class="fish-emoji">🎣</span>
+    <span id="btn-mark-text">Αναμονή GPS…</span>
+</button>
+
+<!-- Layers menu -->
+<div id="layers-menu">
+    <button class="layer-btn active" id="layer-osm" onclick="setLayer('osm')">
+        <div class="ldot" style="background:#779966"></div>Οδικός (OSM)
+    </button>
+    <button class="layer-btn" id="layer-carto" onclick="setLayer('carto')">
+        <div class="ldot" style="background:#4a9ab0"></div>Ναυτικός (CartoDB)
+    </button>
+    <button class="layer-btn" id="layer-sat" onclick="setLayer('sat')">
+        <div class="ldot" style="background:#445566"></div>Δορυφόρος
+    </button>
+    <button class="layer-btn" id="layer-dark" onclick="setLayer('dark')">
+        <div class="ldot" style="background:#223344"></div>Νυχτερινός
+    </button>
+</div>
+
+<!-- WAYPOINTS PANEL -->
+<div id="panel-wp" class="panel">
+    <div class="panel-title">
+        <span style="display:flex;align-items:center;gap:10px;">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7z"/>
+                <circle cx="12" cy="9" r="2.5" fill="currentColor"/>
+            </svg>
+            Σημεία ψαρέματος
+        </span>
+        <div class="panel-actions">
+            <button class="panel-action-btn" onclick="exportWaypointsMenu()">📤 Εξαγωγή</button>
+        </div>
+    </div>
+    <div class="filter-bar">
+        <button class="filter-chip active" data-filter="all"   onclick="setWpFilter('all')">Όλα</button>
+        <button class="filter-chip" data-filter="aplus"        onclick="setWpFilter('aplus')">⭐ Α' Ψάρια</button>
+        <button class="filter-chip" data-filter="fish"         onclick="setWpFilter('fish')">🎣 Ψάρεμα</button>
+        <button class="filter-chip" data-filter="anchor"       onclick="setWpFilter('anchor')">⚓ Αγκυροβόλια</button>
+        <button class="filter-chip" data-filter="recent"       onclick="setWpFilter('recent')">📅 Τελευταίος μήνας</button>
+    </div>
+    <div id="wp-list"></div>
+</div>
+
+<!-- TRACKS PANEL -->
+<div id="panel-tracks" class="panel">
+    <div class="panel-title">
+        <span style="display:flex;align-items:center;gap:10px;">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                <polyline points="3 17 9 11 13 15 21 7"/><polyline points="14 7 21 7 21 14"/>
+            </svg>
+            Ιστορικό διαδρομών
+        </span>
+        <div class="panel-actions">
+            <button class="panel-action-btn" onclick="exportTracks()">📤 Εξαγωγή</button>
+        </div>
+    </div>
+    <div id="tracks-list"></div>
+</div>
+
+<!-- INFO PANEL -->
+<div id="panel-info" class="panel">
+    <div class="panel-title">
+        <span style="display:flex;align-items:center;gap:10px;">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                <circle cx="12" cy="12" r="10"/>
+                <line x1="12" y1="8" x2="12.01" y2="8" stroke-width="2.5" stroke-linecap="round"/>
+                <line x1="12" y1="12" x2="12" y2="16"/>
+            </svg>
+            Πίνακας
+        </span>
+    </div>
+
+    <!-- Weather -->
+    <div class="weather-card">
+        <h3>🌤️ Καιρός & Θάλασσα <button class="weather-refresh" onclick="loadWeather(true)">↻ ανανέωση</button></h3>
+        <div id="weather-content">
+            <div style="text-align:center;color:var(--muted);font-size:12px;padding:8px 0;" id="weather-status">Φόρτωση…</div>
+        </div>
+    </div>
+
+    <!-- Moon / Solunar -->
+    <div class="moon-card">
+        <h3>🌙 Σεληνιακό · Ανατολή/Δύση · Solunar</h3>
+        <div id="moon-content">
+            <div style="text-align:center;color:var(--muted);font-size:12px;padding:8px 0;">Φόρτωση…</div>
+        </div>
+    </div>
+
+    <!-- Stats -->
+    <div class="info-sect">
+        <h3>📊 Στατιστικά</h3>
+        <div class="stats-grid" id="stats-grid">
+            <div class="stat-card"><div class="stat-icon">📍</div><div class="stat-val" id="stat-wp">0</div><div class="stat-lbl">Σημεία</div></div>
+            <div class="stat-card"><div class="stat-icon">🛤️</div><div class="stat-val" id="stat-tr">0</div><div class="stat-lbl">Διαδρομές</div></div>
+            <div class="stat-card"><div class="stat-icon">📏</div><div class="stat-val" id="stat-km">0</div><div class="stat-lbl">Συν. χλμ</div></div>
+            <div class="stat-card"><div class="stat-icon">⏱️</div><div class="stat-val" id="stat-h">0</div><div class="stat-lbl">Ώρες θάλασσα</div></div>
+        </div>
+    </div>
+
+    <!-- Backup -->
+    <div class="info-sect">
+        <h3>💾 Backup</h3>
+        <div class="info-row" style="line-height:1.6;font-size:12px;color:var(--muted);">
+            Στείλε όλα τα σημεία &amp; διαδρομές στο email σου, ή αποθήκευσε σε αρχείο.
+        </div>
+        <button class="feature-btn primary" onclick="exportAllJSON()">📦 Αρχείο JSON (όλα)</button>
+        <button class="feature-btn gold" onclick="exportAllGPX()">🗺️ Αρχείο GPX (Garmin/Earth)</button>
+        <button class="feature-btn primary" onclick="emailBackup()">✉️ Αποστολή με email</button>
+    </div>
+
+    <div class="info-sect">
+        <h3>🎣 Οδηγίες χρήσης</h3>
+        <div class="info-row"><span class="lbl">Βήμα 1</span>Το GPS ξεκινά μόνο του</div>
+        <div class="info-row"><span class="lbl">Βήμα 2</span>Όταν εντοπιστείς, το χρυσό κουμπί φωτίζει</div>
+        <div class="info-row"><span class="lbl">Βήμα 3</span>Πάτα <b>«Σημείωση εδώ»</b> για να σημειώσεις θέση</div>
+        <div class="info-row"><span class="lbl">Βήμα 4</span>Διάλεξε τύπο σημείου ή γράψε όνομα</div>
+        <div class="info-row"><span class="lbl">Βήμα 5</span>Επίστρεψε στο σημείο με «🧭 Πλοήγηση»</div>
+    </div>
+
+    <div class="info-sect">
+        <h3>🧭 Κουμπιά</h3>
+        <div class="info-row"><span class="lbl">🎯</span>Εστίαση χάρτη στη θέση σου</div>
+        <div class="info-row"><span class="lbl">⏺️ REC</span>Καταγραφή διαδρομής</div>
+        <div class="info-row"><span class="lbl">📏</span>Μέτρηση απόστασης</div>
+        <div class="info-row"><span class="lbl">+ / −</span>Μεγέθυνση / Σμίκρυνση</div>
+        <div class="info-row"><span class="lbl">📚</span>Αλλαγή τύπου χάρτη</div>
+        <div class="info-row"><span class="lbl">🧭 (στη λίστα)</span>Πλοήγηση προς σημείο</div>
+    </div>
+
+    <div class="info-sect">
+        <h3>📊 Σχετικά με τα βάθη</h3>
+        <div class="info-row" style="line-height:1.7;">Το βάθος υπολογίζεται από <b>GEBCO</b> (δωρεάν δεδομένα). Ακριβές σε ανοιχτή θάλασσα, λιγότερο ακριβές κοντά σε ακτές. <b>Δεν αντικαθιστά</b> ηχοβολιστικό.</div>
+    </div>
+
+    <div class="info-sect">
+        <h3>📡 Σύνδεση</h3>
+        <div class="offline-status" id="online-status">
+            <div class="dot"></div>
+            <span id="online-status-text">Έλεγχος σύνδεσης…</span>
+        </div>
+        <div class="info-row" style="line-height:1.6;font-size:12px;">
+            Με ίντερνετ: όλα δουλεύουν.<br>
+            Χωρίς ίντερνετ: GPS, σημεία, διαδρομές, πυξίδα δουλεύουν. Ο χάρτης δουλεύει <b>μόνο για περιοχές που έχεις ήδη φορτώσει</b>.
+        </div>
+    </div>
+
+    <div class="download-card">
+        <h3>📦 Λήψη χάρτη Σαρωνικού (offline)</h3>
+        <p>Κατέβασε όλον τον Σαρωνικό στο κινητό σου, ώστε ο χάρτης να δουλεύει <b>χωρίς ίντερνετ</b> μέσα στη βάρκα.<br><br>📌 <b>Γίνεται μία φορά</b> — μετά μένει αποθηκευμένος για πάντα.<br>📶 Συνιστάται μέσω WiFi (~30-50 MB).</p>
+
+        <div id="cache-status-box" style="background:rgba(5,15,31,.4);border:1px solid var(--border);border-radius:10px;padding:11px 13px;margin-bottom:10px;font-size:13px;">
+            <div style="font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.1em;margin-bottom:5px;">Κατάσταση χάρτη</div>
+            <div id="cache-status-line">⏳ Έλεγχος…</div>
+        </div>
+        <div class="dl-progress" id="dl-progress">
+            <div class="dl-status-text" id="dl-status-text">—</div>
+            <div class="dl-bar-wrap"><div class="dl-bar" id="dl-bar"></div></div>
+        </div>
+
+        <div style="font-size:11px;color:var(--muted);margin-bottom:6px;font-family:'Source Code Pro',monospace;">
+            <div id="tile-count-status" style="line-height:1.6;">⏳ Έλεγχος…</div>
+        </div>
+
+        <button class="btn-download" id="btn-download" onclick="downloadOfflineMap()">
+            ⬇️ Λήψη χάρτη
+        </button>
+        <button class="btn-clear" onclick="clearOfflineMap()">
+            🗑️ Διαγραφή cache
+        </button>
+    </div>
+
+    <div class="warn-box">
+        ⚠️ <strong>Προσοχή:</strong> Αυτή η εφαρμογή είναι για προσωπική χρήση. Δεν αντικαθιστά επίσημους ναυτικούς χάρτες ΗΝΟΚΕ. Πάντα φοράτε σωσίβιο.
+    </div>
+</div>
+
+<!-- BOTTOM NAV -->
+<div id="bottomnav">
+    <button class="nav-item active" id="nav-map" onclick="showView('map')">
+        <svg viewBox="0 0 24 24"><polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"/><line x1="9" y1="3" x2="9" y2="18"/><line x1="15" y1="6" x2="15" y2="21"/></svg>
+        Χάρτης
+    </button>
+    <button class="nav-item" id="nav-wp" onclick="showView('wp')">
+        <svg viewBox="0 0 24 24"><path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7z"/><circle cx="12" cy="9" r="2.5" fill="currentColor"/></svg>
+        Σημεία
+    </button>
+    <button class="nav-item" id="nav-tracks" onclick="showView('tracks')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <polyline points="3 17 9 11 13 15 21 7"/>
+            <polyline points="14 7 21 7 21 14"/>
+        </svg>
+        Διαδρομές
+    </button>
+    <button class="nav-item" id="nav-info" onclick="showView('info')">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12.01" y2="8" stroke-width="2.5" stroke-linecap="round"/><line x1="12" y1="12" x2="12" y2="16"/></svg>
+        Οδηγίες
+    </button>
+</div>
+
+<!-- NEW WAYPOINT MODAL -->
+<div id="modal-bg" onclick="onMBgClick(event)">
+    <div class="modal-box">
+        <div class="modal-header">
+            <div class="modal-icon" id="modal-icon">🎣</div>
+            <div>
+                <div class="modal-title">Νέο σημείο</div>
+                <div class="modal-subtitle" id="modal-subtitle"></div>
+            </div>
+        </div>
+
+        <div class="meta-grid">
+            <div class="meta-card">
+                <div class="meta-lbl">📍 Συντεταγμένες</div>
+                <div class="meta-val" id="meta-coords">—</div>
+            </div>
+            <div class="meta-card depth">
+                <div class="meta-lbl">🌊 Βάθος</div>
+                <div class="meta-val" id="meta-depth">—</div>
+            </div>
+        </div>
+
+        <div class="field-group">
+            <div class="field-lbl">Τύπος σημείου</div>
+            <div class="quick-tags">
+                <button class="tag-btn fish" style="background:rgba(255,210,80,.15);border-color:rgba(255,210,80,.4);color:#ffd980;" onclick="setQuickName('⭐ Α′ ψάρι!','aplus')">⭐ Α′ Ψάρι</button>
+                <button class="tag-btn fish" onclick="setQuickName('🎣 Ψάρεψα τσιπούρες','1')">🎣 Τσιπούρες</button>
+                <button class="tag-btn fish" onclick="setQuickName('🎣 Ψάρεψα συναγρίδα','1')">🎣 Συναγρίδα</button>
+                <button class="tag-btn fish" onclick="setQuickName('🎣 Ψάρεψα λυθρίνια','1')">🎣 Λυθρίνια</button>
+                <button class="tag-btn fish" onclick="setQuickName('🎣 Καλό σημείο','1')">🎣 Καλό σημείο</button>
+                <button class="tag-btn" onclick="setQuickName('⚓ Αγκυροβόλιο','0')">⚓ Αγκυροβόλιο</button>
+                <button class="tag-btn" onclick="setQuickName('🏝️ Αρσανάς','0')">🏝️ Αρσανάς</button>
+                <button class="tag-btn" onclick="setQuickName('⛽ Πρατήριο','0')">⛽ Πρατήριο</button>
+                <button class="tag-btn" onclick="setQuickName('','0')">✏️ Άλλο</button>
+            </div>
+        </div>
+
+        <div class="field-group">
+            <div class="field-lbl">Σημείωση</div>
+            <input class="field-input" id="inp-name" type="text" placeholder="π.χ. Ψάρεψα 5 τσιπούρες — δόλωμα γαρίδα" maxlength="100" autocomplete="off"/>
+        </div>
+
+        <div class="field-group">
+            <button class="photo-add-btn" id="modal-photo-btn" onclick="openPhotoCamera()">
+                📷 <span id="modal-photo-text">Προσθήκη φωτογραφίας</span>
+            </button>
+        </div>
+        <div class="modal-btns">
+            <button class="btn-cancel" onclick="closeModal()">Άκυρο</button>
+            <button class="btn-save" onclick="saveWaypoint()">💾 Αποθήκευση</button>
+        </div>
+    </div>
+</div>
+
+<!-- GPS DIALOG -->
+<div id="gps-dialog">
+    <div class="gps-dbox">
+        <div class="dicon">📡</div>
+        <h2>Απαιτείται άδεια GPS</h2>
+        <p>Η εφαρμογή χρειάζεται την τοποθεσία σου για να σημειώνεις σημεία ψαρέματος.</p>
+        <div class="gps-steps" id="gps-steps"></div>
+        <button class="btn-retry" onclick="retryGPS()">🔄 Δοκιμή ξανά</button>
+        <button class="btn-dismiss" onclick="closeGpsDialog()">Κλείσιμο</button>
+    </div>
+</div>
+
+<div id="toast"></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+/* ════════════════════════════════════════════
+   MAP
+══════════════════════════════════════════════ */
+const SARONIC = [37.9480, 23.4620];
+
+const map = L.map('map',{
+    center:SARONIC, zoom:13,
+    zoomControl:false, minZoom:8, maxZoom:19,
+    maxBoundsViscosity:0.7
+});
+
+const LYRS = {
+    osm: L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+        {attribution:'© <a href="https://www.openstreetmap.org/copyright">Οδικός (OSM)</a>',maxZoom:19}),
+    carto: L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
+        {attribution:'© Οδικός (OSM) © CARTO',subdomains:'abcd',maxZoom:20}),
+    sat: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+        {attribution:'© Esri Imagery',maxZoom:19}),
+    dark: L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
+        {attribution:'© Οδικός (OSM) © CARTO',subdomains:'abcd',maxZoom:20})
+};
+
+const seaLayer = L.tileLayer('https://tiles.openseamap.org/seamark/{z}/{x}/{y}.png',
+    {attribution:'© <a href="https://www.openseamap.org">OpenSeaMap</a>',maxZoom:18});
+
+let curLayer='osm';
+LYRS.osm.addTo(map);
+seaLayer.addTo(map);
+L.control.scale({imperial:false,position:'bottomright'}).addTo(map);
+
+function setLayer(k){
+    if(k===curLayer){closeLayersMenu();return;}
+    map.removeLayer(LYRS[curLayer]);
+    curLayer=k; LYRS[k].addTo(map);
+    seaLayer.bringToFront();
+    document.querySelectorAll('.layer-btn').forEach(b=>b.classList.remove('active'));
+    document.getElementById('layer-'+k).classList.add('active');
+    closeLayersMenu();
+}
+function toggleLayersMenu(){document.getElementById('layers-menu').classList.toggle('open');}
+function closeLayersMenu(){document.getElementById('layers-menu').classList.remove('open');}
+map.on('click',()=>closeLayersMenu());
+
+/* ════════════════════════════════════════════
+   GPS — αυτόματη εκκίνηση
+══════════════════════════════════════════════ */
+let watchId=null,gpsMarker=null,gpsCircle=null,lastPos=null,gpsState='off';
+
+function startGPS(){
+    if(!navigator.geolocation){
+        setGpsState('error','GPS μη υποστηρίζεται');
+        return;
+    }
+    setGpsState('searching');
+    if(watchId!==null) navigator.geolocation.clearWatch(watchId);
+
+    /* Μία γρήγορη ανάγνωση πρώτα — βγαίνει το permission prompt */
+    navigator.geolocation.getCurrentPosition(
+        pos => {
+            onGPSok(pos);
+            watchId = navigator.geolocation.watchPosition(onGPSok, onGPSerr,
+                {enableHighAccuracy:true, maximumAge:5000, timeout:30000});
+        },
+        onGPSerr,
+        {enableHighAccuracy:true, maximumAge:0, timeout:20000}
+    );
+}
+
+function onGPSok(pos){
+    const{latitude:lat,longitude:lng,accuracy:acc}=pos.coords;
+    lastPos={lat,lng,acc,ts:Date.now()};
+    setGpsState('active','GPS ±'+Math.round(acc)+'m');
+
+    const myIcon=L.divIcon({
+        html:`<div style="width:22px;height:22px;border-radius:50%;background:#00e07a;
+            border:3px solid #fff;box-shadow:0 0 0 8px rgba(0,224,122,.18),0 2px 12px rgba(0,0,0,.5);"></div>`,
+        iconSize:[22,22],iconAnchor:[11,11]
+    });
+
+    if(!gpsMarker){
+        gpsCircle=L.circle([lat,lng],{
+            radius:acc,color:'#00e07a',fillColor:'#00e07a',fillOpacity:.07,weight:1.2
+        }).addTo(map);
+        gpsMarker=L.marker([lat,lng],{icon:myIcon,zIndexOffset:1000}).addTo(map);
+        /* Πρώτη φορά που πιάνει σήμα — εστίαση */
+        map.setView([lat,lng], Math.max(map.getZoom(), 15), {animate:true});
+        showToast('🎯 Εντοπίστηκες! Έτοιμος για σημείωση.', true);
+    } else {
+        gpsMarker.setLatLng([lat,lng]);
+        gpsCircle.setLatLng([lat,lng]).setRadius(acc);
+    }
+
+    /* Ταχύτητα & πορεία */
+    updateSpeedDisplay(pos);
+    /* Ενημέρωση Πλοήγησης */
+    updateGoTo();
+
+    /* Καταγραφή διαδρομής αν είναι ενεργή */
+    addPointToTrack(lat, lng);
+
+    /* Ενεργοποίηση Mark button */
+    const btn = document.getElementById('btn-mark');
+    btn.disabled = false;
+    btn.classList.add('ready');
+    document.getElementById('btn-mark-text').textContent = 'Σημείωση εδώ';
+    document.getElementById('btn-center').classList.add('has-loc');
+}
+
+/* ════════════════════════════════════════════
+   ΠΥΞΙΔΑ — DeviceOrientation API
+══════════════════════════════════════════════ */
+let compassActive = false;
+let lastHeading = 0;
+
+function requestCompassPermission(){
+    /* iOS 13+ θέλει explicit permission */
+    if (typeof DeviceOrientationEvent !== 'undefined' &&
+        typeof DeviceOrientationEvent.requestPermission === 'function') {
+        DeviceOrientationEvent.requestPermission()
+            .then(state => {
+                if (state === 'granted') startCompass();
+                else showToast('⚠️ Δεν δόθηκε άδεια πυξίδας');
+            })
+            .catch(()=>showToast('⚠️ Σφάλμα πυξίδας'));
+    } else {
+        startCompass();
+    }
+}
+
+function startCompass(){
+    if (compassActive) return;
+    /* Try absolute orientation first (better accuracy) */
+    if ('ondeviceorientationabsolute' in window) {
+        window.addEventListener('deviceorientationabsolute', onCompassEvent, true);
+    } else {
+        window.addEventListener('deviceorientation', onCompassEvent, true);
+    }
+    compassActive = true;
+    document.getElementById('compass').classList.add('active');
+    showToast('🧭 Πυξίδα ενεργή');
+}
+
+function onCompassEvent(e){
+    let heading = null;
+    if (typeof e.webkitCompassHeading === 'number') {
+        /* iOS — already 0-360, clockwise from north */
+        heading = e.webkitCompassHeading;
+    } else if (e.absolute && typeof e.alpha === 'number') {
+        /* Absolute orientation — alpha is counter-clockwise from north */
+        heading = (360 - e.alpha) % 360;
+    } else if (typeof e.alpha === 'number') {
+        heading = (360 - e.alpha) % 360;
+    }
+    if (heading == null || isNaN(heading)) return;
+
+    /* Smooth */
+    const diff = ((heading - lastHeading + 540) % 360) - 180;
+    lastHeading = (lastHeading + diff * 0.3 + 360) % 360;
+
+    /* Rotate the compass rose: rose rotates opposite of device heading */
+    const rose = document.getElementById('compass-rose');
+    if (rose) rose.style.transform = 'rotate(' + (-lastHeading) + 'deg)';
+
+    /* Cardinal label */
+    const card = headingToCardinal(lastHeading);
+    document.getElementById('compass-degrees').textContent =
+        Math.round(lastHeading) + '° ' + card;
+}
+
+function headingToCardinal(h){
+    const dirs = ['Β','ΒΑ','Α','ΝΑ','Ν','ΝΔ','Δ','ΒΔ'];
+    return dirs[Math.round(h / 45) % 8];
+}
+
+/* Auto-try to start compass on first user interaction */
+let compassTried = false;
+document.addEventListener('click', ()=>{
+    if (!compassTried) {
+        compassTried = true;
+        requestCompassPermission();
+    }
+}, { once:true });
+
+/* ════════════════════════════════════════════
+   TRACKING — καταγραφή διαδρομής
+══════════════════════════════════════════════ */
+let isTracking = false;
+let currentTrack = null;       // {id, points:[{lat,lng,ts}], startTs, endTs}
+let currentTrackLine = null;   // L.polyline on map
+let allTrackLines = {};        // saved tracks shown on map: {id: polyline}
+let allTracks = [];
+
+const TRACK_COLORS = ['#ff5566','#ff8833','#ffcc44','#88ee44','#44ddcc','#4499ff','#aa66ff','#ff66cc'];
+
+function loadTracks(){
+    try { allTracks = JSON.parse(localStorage.getItem('fish_tracks_v1')||'[]'); }
+    catch(e){ allTracks = []; }
+}
+function saveTracks(){
+    localStorage.setItem('fish_tracks_v1', JSON.stringify(allTracks));
+}
+
+function toggleTracking(){
+    if (isTracking) stopTracking();
+    else startTracking();
+}
+
+function startTracking(){
+    if (gpsState !== 'active' || !lastPos) {
+        showToast('⏳ Περίμενε σήμα GPS πρώτα…');
+        return;
+    }
+    currentTrack = {
+        id: Date.now().toString(36) + Math.random().toString(36).slice(2,5),
+        startTs: Date.now(),
+        endTs: null,
+        points: [{ lat:lastPos.lat, lng:lastPos.lng, ts:Date.now() }]
+    };
+    currentTrackLine = L.polyline(
+        [[lastPos.lat, lastPos.lng]],
+        { color:'#ff5566', weight:4, opacity:0.85,
+          lineCap:'round', lineJoin:'round', dashArray:null }
+    ).addTo(map);
+
+    isTracking = true;
+    document.getElementById('btn-track').classList.add('recording');
+    showToast('🔴 Καταγραφή διαδρομής ξεκίνησε', true);
+}
+
+function stopTracking(){
+    if (!isTracking || !currentTrack) return;
+    currentTrack.endTs = Date.now();
+
+    /* Calculate distance first */
+    let dist = 0;
+    for (let i=1; i<currentTrack.points.length; i++){
+        dist += haversine(currentTrack.points[i-1], currentTrack.points[i]);
+    }
+
+    /* Save even short tracks if user explicitly tracked */
+    if (currentTrack.points.length < 2 && dist < 5) {
+        if (currentTrackLine) map.removeLayer(currentTrackLine);
+        currentTrack = null; currentTrackLine = null; isTracking = false;
+        document.getElementById('btn-track').classList.remove('recording');
+        showToast('⚠️ Δεν καταγράφηκε κίνηση — δεν αποθηκεύτηκε');
+        return;
+    }
+
+    currentTrack.distance = Math.round(dist);
+
+    allTracks.push(currentTrack);
+    saveTracks();
+
+    /* Move temp polyline to permanent collection */
+    if (currentTrackLine) {
+        const c = TRACK_COLORS[allTracks.length % TRACK_COLORS.length];
+        currentTrackLine.setStyle({ color:c, opacity:0.7, weight:3 });
+        allTrackLines[currentTrack.id] = currentTrackLine;
+    }
+
+    isTracking = false;
+    currentTrack = null;
+    currentTrackLine = null;
+    document.getElementById('btn-track').classList.remove('recording');
+    showToast('✅ Διαδρομή αποθηκεύτηκε ('+dist.toFixed(0)+'μ)', true);
+    if (curView === 'tracks') renderTracksList();
+}
+
+/* Add GPS points to track */
+function addPointToTrack(lat, lng){
+    if (!isTracking || !currentTrack) return;
+    const pts = currentTrack.points;
+    const last = pts[pts.length-1];
+    /* Only add if moved at least 3 meters (avoid jitter) */
+    const d = haversine(last, {lat, lng});
+    if (d < 3) return;
+    pts.push({ lat, lng, ts: Date.now() });
+    if (currentTrackLine) currentTrackLine.addLatLng([lat, lng]);
+}
+
+function haversine(a, b){
+    const R = 6371000;
+    const dLat = (b.lat - a.lat) * Math.PI/180;
+    const dLng = (b.lng - a.lng) * Math.PI/180;
+    const lat1 = a.lat * Math.PI/180;
+    const lat2 = b.lat * Math.PI/180;
+    const x = Math.sin(dLat/2)**2 + Math.cos(lat1)*Math.cos(lat2)*Math.sin(dLng/2)**2;
+    return 2 * R * Math.asin(Math.sqrt(x));
+}
+
+/* Show all saved tracks on map (faded) */
+function showAllTracks(){
+    Object.values(allTrackLines).forEach(l => map.removeLayer(l));
+    allTrackLines = {};
+    allTracks.forEach((t, i) => {
+        if (!t.points || t.points.length < 2) return;
+        const c = TRACK_COLORS[i % TRACK_COLORS.length];
+        const line = L.polyline(
+            t.points.map(p => [p.lat, p.lng]),
+            { color:c, weight:3, opacity:0.55, lineCap:'round' }
+        ).addTo(map);
+        allTrackLines[t.id] = line;
+    });
+}
+
+function focusTrack(id){
+    const t = allTracks.find(x => x.id === id);
+    if (!t) return;
+    showView('map');
+    const line = allTrackLines[id];
+    if (line) {
+        map.fitBounds(line.getBounds(), { padding:[40,40], maxZoom:16 });
+        line.setStyle({ weight:5, opacity:0.95 });
+        setTimeout(()=>line.setStyle({ weight:3, opacity:0.55 }), 3500);
+    }
+}
+
+function deleteTrack(id){
+    const t = allTracks.find(x => x.id === id);
+    if (!t || !confirm('Διαγραφή διαδρομής της '+new Date(t.startTs).toLocaleString('el-GR')+';')) return;
+    allTracks = allTracks.filter(x => x.id !== id);
+    saveTracks();
+    if (allTrackLines[id]) {
+        map.removeLayer(allTrackLines[id]);
+        delete allTrackLines[id];
+    }
+    renderTracksList();
+    showToast('🗑️ Διαγράφηκε');
+}
+
+function renderTracksList(){
+    const el = document.getElementById('tracks-list');
+    if (!allTracks.length) {
+        el.innerHTML = '<div class="empty-state">' +
+            '<div class="ei">🛤️</div>' +
+            '<p>Δεν έχεις διαδρομές ακόμα</p>' +
+            '<small>Πάτα το <b>κόκκινο κουμπί ⏺️</b> όταν ξεκινάς απόπλου.<br>Η διαδρομή καταγράφεται από το GPS της βάρκας<br>(όχι από κίνηση στον χάρτη).<br><br>Δοκιμή στη στεριά: άνοιξέ το όταν περπατάς!</small></div>';
+        return;
+    }
+    el.innerHTML = [...allTracks].sort((a,b)=>b.startTs-a.startTs).map((t, idx) => {
+        const start = new Date(t.startTs);
+        const end = t.endTs ? new Date(t.endTs) : null;
+        const dur = end ? Math.round((t.endTs - t.startTs)/60000) : 0;
+        const dist = t.distance || 0;
+        const pts = t.points ? t.points.length : 0;
+        const c = TRACK_COLORS[allTracks.indexOf(t) % TRACK_COLORS.length];
+        const distStr = dist >= 1000 ? (dist/1000).toFixed(2)+' χλμ' : dist+' μ';
+        return '<div class="wp-card">' +
+            '<div class="wp-icon" style="background:'+c+'33;border-color:'+c+'80;">🛤️</div>' +
+            '<div class="wp-body">' +
+                '<div class="wp-name">' +
+                    start.toLocaleDateString('el-GR',{day:'2-digit',month:'short',year:'numeric'}) +
+                    ' · ' +
+                    start.toLocaleTimeString('el-GR',{hour:'2-digit',minute:'2-digit'}) +
+                '</div>' +
+                '<div class="wp-coords">📏 '+distStr+' · ⏱️ '+dur+' λεπτά · '+pts+' σημεία</div>' +
+                (end ? '<div class="wp-date">Έληξε: '+end.toLocaleTimeString('el-GR',{hour:'2-digit',minute:'2-digit'})+'</div>' : '<div class="wp-date" style="color:#ff5566;">Σε εξέλιξη…</div>') +
+            '</div>' +
+            '<div class="wp-actions">' +
+                '<button class="btn-icon" onclick="focusTrack(\''+t.id+'\')">🔍</button>' +
+                '<button class="btn-icon danger" onclick="deleteTrack(\''+t.id+'\')">🗑️</button>' +
+            '</div></div>';
+    }).join('');
+}
+
+function startGoToById(id){
+    const wp = waypoints.find(w => w.id === id);
+    if (wp) startGoTo(wp);
+}
+
+function exportTracks(){
+    if (!allTracks.length) { showToast('⚠️ Καμία διαδρομή'); return; }
+    const data = JSON.stringify(allTracks, null, 2);
+    const blob = new Blob([data], { type:'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'diadromes_'+new Date().toISOString().slice(0,10)+'.json';
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast('📤 Εξήχθησαν '+allTracks.length+' διαδρομές', true);
+}
+
+let lastSpeedPos = null;
+function updateSpeedDisplay(pos){
+    const { speed, heading, latitude, longitude } = pos.coords;
+    const display = document.getElementById('speed-display');
+
+    let speedKnots = 0;
+
+    /* Try built-in speed first (in m/s) */
+    if (typeof speed === 'number' && speed >= 0 && !isNaN(speed)) {
+        speedKnots = speed * 1.94384;  // m/s → knots
+    } else if (lastSpeedPos) {
+        /* Calculate manually from previous position */
+        const dt = (Date.now() - lastSpeedPos.ts) / 1000;
+        if (dt > 0.5 && dt < 30) {
+            const dist = haversine(
+                {lat: lastSpeedPos.lat, lng: lastSpeedPos.lng},
+                {lat: latitude, lng: longitude}
+            );
+            const ms = dist / dt;
+            speedKnots = ms * 1.94384;
+        }
+    }
+    lastSpeedPos = { lat: latitude, lng: longitude, ts: Date.now() };
+
+    lastSpeedKnots = speedKnots;
+    /* Display only when meaningful */
+    if (speedKnots > 0.3) {
+        display.classList.add('show');
+        document.getElementById('speed-val').textContent = speedKnots.toFixed(1);
+        document.getElementById('speed-unit').textContent =
+            (typeof heading === 'number' && !isNaN(heading))
+                ? Math.round(heading) + '° ' + headingToCardinal(heading)
+                : 'κόμβοι';
+    } else {
+        display.classList.remove('show');
+    }
+}
+
+function onGPSerr(err){
+    const msgs={1:'Άρνηση άδειας',2:'GPS μη διαθέσιμο',3:'Λήξη χρόνου'};
+    const msg=msgs[err.code]||'Σφάλμα';
+    setGpsState('error',msg);
+    if(err.code===1) openGpsDialog();
+    else showToast('⚠️ '+msg);
+    document.getElementById('btn-mark').disabled = true;
+    document.getElementById('btn-mark').classList.remove('ready');
+    document.getElementById('btn-mark-text').textContent = 'Αναμονή GPS…';
+}
+
+function setGpsState(s, label){
+    gpsState=s;
+    const el = document.getElementById('info-top');
+    el.className = (s==='off' ? '' : s);
+    el.id = 'info-top';
+    document.getElementById('info-top-text').textContent =
+        label || {off:'Έναρξη GPS…', searching:'Αναζήτηση…', active:'GPS ενεργό', error:'Σφάλμα GPS'}[s];
+}
+
+function onInfoTopClick(){
+    if(gpsState==='off'||gpsState==='error') startGPS();
+    else if(gpsState==='active') centerOnMe();
+}
+
+function centerOnMe(){
+    if(gpsState==='active' && lastPos){
+        map.setView([lastPos.lat,lastPos.lng], Math.max(map.getZoom(),15), {animate:true});
+        showToast('🎯 Στη θέση σου');
+    } else if(gpsState==='off' || gpsState==='error'){
+        startGPS();
+    } else {
+        showToast('⏳ Αναζήτηση GPS…');
+    }
+}
+
+function openGpsDialog(){
+    const ua=navigator.userAgent.toLowerCase();
+    let s;
+    if(/iphone|ipad/.test(ua))
+        s=`<b>iOS:</b><br>Ρυθμίσεις → Απόρρητο<br>→ Υπηρεσίες τοποθεσίας<br>→ Βρες την εφαρμογή → <b>Κατά τη χρήση</b>`;
+    else if(/android/.test(ua))
+        s=`<b>Android:</b><br>Ρυθμίσεις → Εφαρμογές<br>→ Chrome → Άδειες<br>→ Τοποθεσία → <b>Να επιτρέπεται</b>`;
+    else
+        s=`Πάτησε 🔒 στη γραμμή διευθύνσεων<br>→ Τοποθεσία → <b>Να επιτρέπεται</b>`;
+    document.getElementById('gps-steps').innerHTML=s;
+    document.getElementById('gps-dialog').classList.add('open');
+}
+function closeGpsDialog(){document.getElementById('gps-dialog').classList.remove('open');}
+function retryGPS(){closeGpsDialog();setTimeout(startGPS,400);}
+
+/* ════════════════════════════════════════════
+   ΒΑΘΟΣ — μόνο για το επιλεγμένο σημείο (γρήγορο)
+══════════════════════════════════════════════ */
+const tCache=new Map();
+
+function lngLatToTile(lat,lng,z){
+    const n=Math.pow(2,z);
+    const tx=Math.floor((lng+180)/360*n);
+    const lr=lat*Math.PI/180;
+    const ty=Math.floor((1-Math.log(Math.tan(lr)+1/Math.cos(lr))/Math.PI)/2*n);
+    const px=Math.min(255,Math.max(0,Math.floor(((lng+180)/360*n-tx)*256)));
+    const py=Math.min(255,Math.max(0,Math.floor(((1-Math.log(Math.tan(lr)+1/Math.cos(lr))/Math.PI)/2*n-ty)*256)));
+    return{tx,ty,px,py};
+}
+
+function loadTile(z,tx,ty){
+    const k=z+'/'+tx+'/'+ty;
+    if(tCache.has(k)) return Promise.resolve(tCache.get(k));
+    return new Promise((res,rej)=>{
+        const img=new Image(); img.crossOrigin='anonymous';
+        img.onload=()=>{
+            const c=document.createElement('canvas');c.width=c.height=256;
+            c.getContext('2d').drawImage(img,0,0);
+            const d=c.getContext('2d').getImageData(0,0,256,256);
+            if(tCache.size>50) tCache.clear();
+            tCache.set(k,d); res(d);
+        };
+        img.onerror=()=>rej();
+        img.src='https://s3.amazonaws.com/elevation-tiles-prod/terrarium/'+z+'/'+tx+'/'+ty+'.png';
+    });
+}
+
+async function getDepth(lat,lng){
+    const z=12;
+    const{tx,ty,px,py}=lngLatToTile(lat,lng,z);
+    try{
+        const d=await loadTile(z,tx,ty);
+        const i=(py*256+px)*4;
+        const elev=d.data[i]*256+d.data[i+1]+d.data[i+2]/256-32768;
+        return -elev;
+    }catch(e){
+        return null;
+    }
+}
+
+/* ════════════════════════════════════════════
+   WAYPOINTS
+══════════════════════════════════════════════ */
+let waypoints=[];
+const wMk={};
+
+function loadWP(){
+    try{waypoints=JSON.parse(localStorage.getItem('fish_wp_v1')||'[]');}
+    catch(e){waypoints=[];}
+    waypoints.forEach(addWpMk);
+}
+function saveWP(){localStorage.setItem('fish_wp_v1',JSON.stringify(waypoints));}
+
+function wpIcon(isFish){
+    const color = isFish ? '#ffa030' : '#e8c44f';
+    return L.divIcon({
+        html:`<div style="width:32px;height:40px;position:relative;">
+            <div style="width:32px;height:32px;border-radius:50% 50% 50% 0;
+                transform:rotate(-45deg);
+                background:linear-gradient(135deg,#1a3a6a,#0d2035);
+                border:2.5px solid ${color};
+                box-shadow:0 3px 14px rgba(0,0,0,.65);">
+                <div style="position:absolute;top:7px;left:7px;width:16px;height:16px;
+                    transform:rotate(45deg);display:flex;align-items:center;justify-content:center;
+                    font-size:13px;">${isFish?'🎣':'⚓'}</div>
+            </div></div>`,
+        iconSize:[32,40],iconAnchor:[16,40],popupAnchor:[0,-42]
+    });
+}
+
+function addWpMk(wp){
+    const m=L.marker([wp.lat,wp.lng],{icon:wpIcon(wp.fish==='1'),title:wp.name}).addTo(map)
+        .bindPopup(()=>`<div style="font-family:Georgia,serif;min-width:170px;line-height:1.5;">
+            <b style="color:#1a3a6a;font-size:14px;">${esc(wp.name)}</b><br>
+            <span style="font-family:monospace;font-size:11px;color:#777;">
+                ${wp.lat.toFixed(5)}° Β<br>${wp.lng.toFixed(5)}° Α
+            </span><br>
+            ${wp.depth!=null?`<span style="font-family:monospace;font-size:12px;color:#1a6499;font-weight:600;">🌊 ${Math.round(wp.depth)} μ</span><br>`:''}
+            <small style="color:#aaa;">${new Date(wp.ts).toLocaleString('el-GR')}</small>
+        </div>`);
+    wMk[wp.id]=m;
+}
+
+function esc(s){return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
+
+/* === Mark current GPS location === */
+async function markCurrentLocation(){
+    if(!lastPos){
+        showToast('⏳ Περιμένω σήμα GPS…');
+        return;
+    }
+    openModal(lastPos.lat, lastPos.lng);
+}
+
+/* MODAL */
+let pendingLat=null, pendingLng=null, pendingDepth=null, pendingFish='1';
+
+async function openModal(lat,lng){
+    pendingLat=lat; pendingLng=lng; pendingDepth=null; pendingFish='1';
+    pendingPhoto=null;
+    document.getElementById('inp-name').value='';
+    document.getElementById('inp-name').classList.remove('err');
+    document.getElementById('modal-photo-text').textContent = 'Προσθήκη φωτογραφίας';
+    document.getElementById('modal-icon').textContent='🎣';
+    document.getElementById('modal-subtitle').textContent =
+        new Date().toLocaleString('el-GR');
+    document.getElementById('meta-coords').textContent =
+        lat.toFixed(4)+'°, '+lng.toFixed(4)+'°';
+    document.getElementById('meta-depth').textContent = '⏳…';
+    document.getElementById('modal-bg').classList.add('open');
+
+    /* Async fetch βάθους */
+    try{
+        const d = await getDepth(lat,lng);
+        if(d==null){
+            document.getElementById('meta-depth').textContent = 'N/A';
+        } else if(d <= 0){
+            document.getElementById('meta-depth').textContent = 'Ξηρά';
+        } else {
+            pendingDepth = d;
+            document.getElementById('meta-depth').textContent = Math.round(d) + ' μ';
+        }
+    } catch(e){
+        document.getElementById('meta-depth').textContent = 'N/A';
+    }
+}
+
+function setQuickName(name, fish){
+    document.getElementById('inp-name').value = name;
+    pendingFish = fish;
+    document.getElementById('modal-icon').textContent = (fish==='1') ? '🎣' : (name.startsWith('⚓')?'⚓':name.startsWith('🏝')?'🏝️':name.startsWith('⛽')?'⛽':'📍');
+    document.getElementById('inp-name').focus();
+}
+
+function closeModal(){document.getElementById('modal-bg').classList.remove('open');}
+function onMBgClick(e){if(e.target===document.getElementById('modal-bg'))closeModal();}
+
+function saveWaypoint(){
+    const name = document.getElementById('inp-name').value.trim();
+    if(!name){
+        document.getElementById('inp-name').classList.add('err');
+        document.getElementById('inp-name').focus();
+        showToast('⚠️ Δώσε ένα όνομα ή επίλεξε τύπο');
+        return;
+    }
+    const wp = {
+        id: Date.now().toString(36)+Math.random().toString(36).slice(2,5),
+        name,
+        fish: pendingFish,
+        lat: pendingLat, lng: pendingLng,
+        depth: pendingDepth,
+        photo: pendingPhoto,
+        ts: Date.now()
+    };
+    waypoints.push(wp);
+    saveWP();
+    addWpMk(wp);
+    closeModal();
+    showToast('✅ Αποθηκεύτηκε: ' + name, true);
+    if(curView==='wp') renderWpList();
+}
+
+function deleteWaypoint(id){
+    const wp=waypoints.find(w=>w.id===id);
+    if(!wp||!confirm('Διαγραφή σημείου «'+wp.name+'»;')) return;
+    waypoints=waypoints.filter(w=>w.id!==id);
+    saveWP();
+    if(wMk[id]){map.removeLayer(wMk[id]);delete wMk[id];}
+    renderWpList();
+    showToast('🗑️ Διαγράφηκε');
+}
+
+function goToWP(id){
+    const wp=waypoints.find(w=>w.id===id);if(!wp)return;
+    showView('map');
+    map.setView([wp.lat,wp.lng],16,{animate:true});
+    setTimeout(()=>{if(wMk[id])wMk[id].openPopup();},500);
+}
+
+function renderWpList(){
+    const el=document.getElementById('wp-list');
+    const filtered = filterWaypoints();
+    if(!filtered.length){
+        const msg = waypoints.length
+            ? '<p>Κανένα σημείο σε αυτή την κατηγορία</p><small>Δοκίμασε άλλο φίλτρο</small>'
+            : '<p>Δεν έχεις σημεία ακόμα</p><small>Πάτα <b>Σημείωση εδώ</b> στον χάρτη<br>όταν είσαι σε καλό σημείο ψαρέματος</small>';
+        el.innerHTML='<div class="empty-state"><div class="ei">🎣</div>'+msg+'</div>';
+        return;
+    }
+    el.innerHTML=[...filterWaypoints()].sort((a,b)=>b.ts-a.ts).map(wp=>{
+        const d=new Date(wp.ts).toLocaleDateString('el-GR',{day:'2-digit',month:'short',year:'numeric'});
+        const isFish = wp.fish==='1';
+        const icon = isFish ? '🎣' : wp.name.match(/^[\u{1F300}-\u{1F9FF}]/u) ? wp.name.match(/^[\u{1F300}-\u{1F9FF}]/u)[0] : '📍';
+        return `<div class="wp-card" data-fish="${wp.fish||'0'}">
+            <div class="wp-icon">${icon}</div>
+            <div class="wp-body">
+                <div class="wp-name">${esc(wp.name)}</div>
+                <div class="wp-coords">${wp.lat.toFixed(4)}°, ${wp.lng.toFixed(4)}°</div>
+                ${wp.depth!=null?`<div class="wp-depth">🌊 ${Math.round(wp.depth)} μ βάθος</div>`:''}
+                ${wp.photo?`<div class="wp-photo-row"><img src="${wp.photo}" class="photo-thumb"/></div>`:''}
+                <div class="wp-date">${d}</div>
+            </div>
+            <div class="wp-actions">
+                <button class="btn-icon" onclick="startGoToById('${wp.id}')" title="Πλοήγηση εδώ">🧭</button>
+                <button class="btn-icon" onclick="goToWP('${wp.id}')" title="Εστίαση">📍</button>
+                <button class="btn-icon danger" onclick="deleteWaypoint('${wp.id}')" title="Διαγραφή">🗑️</button>
+            </div>
+        </div>`;
+    }).join('');
+}
+
+/* === Export waypoints === */
+function exportWaypoints(){
+    if(!waypoints.length){
+        showToast('⚠️ Δεν έχεις σημεία να εξάγεις');
+        return;
+    }
+    const data = JSON.stringify(waypoints,null,2);
+    const blob = new Blob([data],{type:'application/json'});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href=url;
+    a.download = 'psaroxartis_'+new Date().toISOString().slice(0,10)+'.json';
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast('📤 Εξήχθησαν '+waypoints.length+' σημεία', true);
+}
+
+/* === Modal keyboard === */
+document.getElementById('inp-name').addEventListener('keydown', e=>{
+    if(e.key==='Enter'){e.preventDefault();saveWaypoint();}
+});
+
+/* ════════════════════════════════════════════
+   VIEW NAV
+══════════════════════════════════════════════ */
+let curView='map';
+function showView(v){
+    document.querySelectorAll('.panel').forEach(p=>p.classList.remove('open'));
+    document.querySelectorAll('.nav-item').forEach(b=>b.classList.remove('active'));
+    curView=v;
+    if(v==='wp'){
+        document.getElementById('panel-wp').classList.add('open');
+        document.getElementById('nav-wp').classList.add('active');
+        renderWpList();
+    } else if(v==='tracks'){
+        document.getElementById('panel-tracks').classList.add('open');
+        document.getElementById('nav-tracks').classList.add('active');
+        renderTracksList();
+    } else if(v==='info'){
+        document.getElementById('panel-info').classList.add('open');
+        document.getElementById('nav-info').classList.add('active');
+        loadWeather(false);
+        renderMoonSection();
+        renderStats();
+        updateTileCount();
+    } else {
+        document.getElementById('nav-map').classList.add('active');
+    }
+}
+
+/* TOAST */
+let toastT=null;
+function showToast(msg, success){
+    const el=document.getElementById('toast');
+    el.textContent=msg;
+    el.className='show'+(success?' success':'');
+    if(toastT) clearTimeout(toastT);
+    toastT=setTimeout(()=>el.className='',2800);
+}
+
+/* ════════════════════════════════════════════
+   THEME (Φωτεινό για ήλιο / Σκοτεινό για νύχτα)
+══════════════════════════════════════════════ */
+function applyTheme(name){
+    document.body.classList.remove('theme-day','theme-night');
+    document.body.classList.add('theme-' + name);
+    localStorage.setItem('fish_theme', name);
+    /* Update theme-color meta */
+    const tc = document.querySelector('meta[name="theme-color"]');
+    if (tc) tc.content = name === 'day' ? '#f4f7fa' : '#050f1f';
+}
+function toggleTheme(){
+    const cur = localStorage.getItem('fish_theme') || 'night';
+    const next = cur === 'day' ? 'night' : 'day';
+    applyTheme(next);
+    showToast(next === 'day' ? '☀️ Φωτεινό φόντο (για ήλιο)' : '🌙 Σκοτεινό φόντο');
+}
+
+/* ════════════════════════════════════════════
+   WIND OVERLAY — Open-Meteo + custom canvas arrows
+══════════════════════════════════════════════ */
+let windLayer = null;
+let windActive = false;
+let windData = null;        /* {lat,lng,speed,dir} array */
+let windFetchTime = 0;
+
+async function toggleWindLayer(){
+    if (windActive) {
+        if (windLayer) { map.removeLayer(windLayer); windLayer = null; }
+        document.getElementById('btn-wind').classList.remove('active');
+        document.getElementById('wind-strip').classList.remove('show');
+        windActive = false;
+        showToast('💨 Άνεμοι απενεργοποιήθηκαν');
+        return;
+    }
+    if (!navigator.onLine) {
+        showToast('✈️ Εκτός σύνδεσης — οι άνεμοι θέλουν ίντερνετ');
+        return;
+    }
+    windActive = true;
+    document.getElementById('btn-wind').classList.add('active');
+    showToast('💨 Φόρτωση ανέμων…');
+    await loadWindGrid();
+    drawWindLayer();
+}
+
+async function loadWindGrid(){
+    /* 30 min cache */
+    if (windData && (Date.now() - windFetchTime < 30 * 60 * 1000)) return;
+    /* Πλέγμα σημείων στον Σαρωνικό */
+    const STEP = 0.07; /* ~7km grid → ~70 points */
+    const NORTH=38.10, SOUTH=37.50, WEST=22.95, EAST=24.00;
+    const lats = [], lngs = [];
+    for (let lat = SOUTH; lat <= NORTH; lat += STEP) {
+        for (let lng = WEST; lng <= EAST; lng += STEP) {
+            lats.push(lat.toFixed(3));
+            lngs.push(lng.toFixed(3));
+        }
+    }
+    try {
+        /* Σπάσε σε chunks των 50 για να μη ξεπεράσουμε όρια API */
+        const CHUNK = 50;
+        const all = [];
+        for (let i = 0; i < lats.length; i += CHUNK) {
+            const slLats = lats.slice(i, i+CHUNK);
+            const slLngs = lngs.slice(i, i+CHUNK);
+            const url = 'https://api.open-meteo.com/v1/forecast?latitude=' + slLats.join(',') +
+                        '&longitude=' + slLngs.join(',') +
+                        '&current=wind_speed_10m,wind_direction_10m' +
+                        '&wind_speed_unit=kn&timezone=auto';
+            const res = await fetch(url);
+            const data = await res.json();
+            const arr = Array.isArray(data) ? data : [data];
+            arr.forEach((d, j) => {
+                if (d && d.current) {
+                    all.push({
+                        lat: parseFloat(slLats[j]),
+                        lng: parseFloat(slLngs[j]),
+                        speed: d.current.wind_speed_10m,
+                        dir: d.current.wind_direction_10m
+                    });
+                }
+            });
+        }
+        windData = all;
+        windFetchTime = Date.now();
+        updateWindStrip();
+    } catch(e) {
+        console.error('wind fetch failed', e);
+        showToast('⚠️ Αποτυχία λήψης ανέμων');
+        windActive = false;
+        document.getElementById('btn-wind').classList.remove('active');
+    }
+}
+
+function updateWindStrip(){
+    if (!windData || !windData.length) return;
+    /* Find nearest point to map center */
+    const c = map.getCenter();
+    let best = windData[0], bd = 1e9;
+    windData.forEach(p => {
+        const dx = p.lat - c.lat, dy = p.lng - c.lng;
+        const d = dx*dx + dy*dy;
+        if (d < bd) { bd = d; best = p; }
+    });
+    const strip = document.getElementById('wind-strip');
+    const arrow = document.getElementById('wind-arrow');
+    strip.classList.add('show');
+    /* Arrow points toward where wind is going (so rotate by dir+180? Actually wind direction is FROM, so arrow shows where it's coming from) */
+    /* We use 'wind direction' = from where it blows. Visual arrow points to where it blows TO = dir+180 */
+    arrow.style.transform = 'rotate(' + (best.dir + 180) + 'deg)';
+    const beauf = knotsToBeaufort(best.speed);
+    document.getElementById('wind-strip-text').textContent =
+        Math.round(best.speed) + ' kn · ' + headingToCardinal(best.dir) + ' · μπφ ' + beauf;
+}
+
+function drawWindLayer(){
+    if (!windData) return;
+    if (windLayer) { map.removeLayer(windLayer); windLayer = null; }
+
+    /* Custom canvas overlay layer — draws arrows */
+    windLayer = L.layerGroup();
+    const isDay = document.body.classList.contains('theme-day');
+    const baseColor = isDay ? '#0a4a8a' : '#7dd0f0';
+
+    windData.forEach(p => {
+        if (!p.speed && p.speed !== 0) return;
+        const knots = p.speed;
+        /* Arrow length proportional to wind speed (5km @ 30kn) */
+        const lengthDeg = Math.min(0.04, 0.005 + knots * 0.001);
+        /* End point: in direction wind blows TO (dir + 180) */
+        const dirToRad = (p.dir + 180) * Math.PI / 180;
+        const endLat = p.lat + Math.cos(dirToRad) * lengthDeg;
+        const endLng = p.lng + Math.sin(dirToRad) * lengthDeg / Math.cos(p.lat * Math.PI/180);
+
+        /* Arrow color by Beaufort */
+        let col = baseColor;
+        if (knots > 25) col = '#cc4444';
+        else if (knots > 17) col = '#ee8844';
+        else if (knots > 11) col = '#ddcc44';
+        else if (knots > 6)  col = isDay ? '#2266aa' : '#88cc88';
+
+        /* Draw line */
+        L.polyline([[p.lat, p.lng], [endLat, endLng]], {
+            color: col, weight: 2, opacity: 0.85, lineCap: 'round'
+        }).addTo(windLayer);
+
+        /* Draw arrowhead at end */
+        const ahSize = lengthDeg * 0.35;
+        const leftRad = dirToRad + Math.PI - 0.4;
+        const rightRad = dirToRad + Math.PI + 0.4;
+        const lx = endLat + Math.cos(leftRad) * ahSize;
+        const ly = endLng + Math.sin(leftRad) * ahSize / Math.cos(p.lat * Math.PI/180);
+        const rx = endLat + Math.cos(rightRad) * ahSize;
+        const ry = endLng + Math.sin(rightRad) * ahSize / Math.cos(p.lat * Math.PI/180);
+        L.polyline([[lx, ly], [endLat, endLng], [rx, ry]], {
+            color: col, weight: 2, opacity: 0.85, lineCap: 'round'
+        }).addTo(windLayer);
+    });
+    windLayer.addTo(map);
+    showToast('💨 Άνεμοι: ' + windData.length + ' σημεία');
+}
+
+/* Refresh when map moves to update strip */
+map.on('moveend', () => {
+    if (windActive && windData) updateWindStrip();
+});
+
+/* ════════════════════════════════════════════
+   GO-TO NAVIGATION
+══════════════════════════════════════════════ */
+let goToTarget = null;
+let goToLine = null;
+let lastSpeedKnots = 0;
+
+function startGoTo(wp){
+    stopGoTo();
+    goToTarget = wp;
+    if (!lastPos) {
+        showToast('⏳ Περίμενε σήμα GPS πρώτα');
+        goToTarget = null;
+        return;
+    }
+    goToLine = L.polyline(
+        [[lastPos.lat, lastPos.lng], [wp.lat, wp.lng]],
+        { color:'#e8c44f', weight:3, opacity:0.9, dashArray:'8 6' }
+    ).addTo(map);
+    document.getElementById('goto-banner').classList.add('show');
+    document.getElementById('goto-name').textContent = '➤ ' + wp.name;
+    updateGoTo();
+    showView('map');
+    map.fitBounds(L.latLngBounds([[lastPos.lat, lastPos.lng], [wp.lat, wp.lng]]), { padding:[60,60], maxZoom:15 });
+    showToast('🧭 Πλοήγηση προς: ' + wp.name);
+}
+
+function stopGoTo(){
+    if (goToLine) { map.removeLayer(goToLine); goToLine = null; }
+    goToTarget = null;
+    document.getElementById('goto-banner').classList.remove('show');
+}
+
+function updateGoTo(){
+    if (!goToTarget || !lastPos) return;
+    const d = haversine(lastPos, { lat:goToTarget.lat, lng:goToTarget.lng });
+    const r1 = lastPos.lat * Math.PI/180;
+    const r2 = goToTarget.lat * Math.PI/180;
+    const dl = (goToTarget.lng - lastPos.lng) * Math.PI/180;
+    const y = Math.sin(dl) * Math.cos(r2);
+    const x = Math.cos(r1)*Math.sin(r2) - Math.sin(r1)*Math.cos(r2)*Math.cos(dl);
+    const bearing = (Math.atan2(y, x) * 180/Math.PI + 360) % 360;
+    let etaStr = '—';
+    if (lastSpeedKnots > 0.3) {
+        const ms = lastSpeedKnots / 1.94384;
+        const sec = d / ms;
+        etaStr = sec < 60 ? '<1λ' : sec < 3600 ? Math.round(sec/60) + 'λ' : (sec/3600).toFixed(1) + 'ω';
+    }
+    const arrow = document.getElementById('goto-arrow');
+    if (arrow && arrow.firstElementChild) {
+        arrow.firstElementChild.style.transform = 'rotate(' + bearing + 'deg)';
+    }
+    const distStr = d < 1000 ? Math.round(d) + ' μ' : (d/1000).toFixed(2) + ' χλμ';
+    document.getElementById('goto-stats').textContent =
+        '📏 ' + distStr + ' · 🧭 ' + Math.round(bearing) + '° ' + headingToCardinal(bearing) + ' · ⏱ ' + etaStr;
+    if (goToLine) goToLine.setLatLngs([[lastPos.lat, lastPos.lng], [goToTarget.lat, goToTarget.lng]]);
+}
+
+/* ════════════════════════════════════════════
+   ΚΑΙΡΟΣ — Open-Meteo (δωρεάν)
+══════════════════════════════════════════════ */
+let weatherCache = null;
+let weatherCacheTime = 0;
+
+async function loadWeather(force){
+    const status = document.getElementById('weather-status');
+    if (!navigator.onLine) {
+        if (status) status.textContent = '✈️ Χωρίς ίντερνετ — μη διαθέσιμο';
+        return;
+    }
+    if (!force && weatherCache && (Date.now() - weatherCacheTime < 30 * 60 * 1000)) {
+        renderWeather(weatherCache);
+        return;
+    }
+    const lat = lastPos ? lastPos.lat : 37.9480;
+    const lng = lastPos ? lastPos.lng : 23.4620;
+    if (status) status.textContent = '⏳ Φόρτωση καιρού…';
+    try {
+        const url = 'https://api.open-meteo.com/v1/forecast?latitude=' + lat + '&longitude=' + lng +
+                    '&current=temperature_2m,wind_speed_10m,wind_direction_10m,wind_gusts_10m,weather_code' +
+                    '&wind_speed_unit=kn&timezone=auto';
+        const res = await fetch(url);
+        const data = await res.json();
+        let waveH = null, wavePeriod = null;
+        try {
+            const marUrl = 'https://marine-api.open-meteo.com/v1/marine?latitude=' + lat + '&longitude=' + lng +
+                           '&current=wave_height,wave_period&timezone=auto';
+            const marRes = await fetch(marUrl);
+            const marData = await marRes.json();
+            if (marData.current) {
+                waveH = marData.current.wave_height;
+                wavePeriod = marData.current.wave_period;
+            }
+        } catch(e) {}
+        weatherCache = Object.assign({}, data.current, { waveH, wavePeriod });
+        weatherCacheTime = Date.now();
+        renderWeather(weatherCache);
+    } catch(e) {
+        if (status) status.textContent = '⚠️ Αποτυχία λήψης καιρού';
+    }
+}
+
+function renderWeather(w){
+    const cont = document.getElementById('weather-content');
+    const beaufort = knotsToBeaufort(w.wind_speed_10m);
+    const windDir = headingToCardinal(w.wind_direction_10m);
+    const wcEmoji = weatherCodeEmoji(w.weather_code);
+    const wcText = weatherCodeText(w.weather_code);
+    cont.innerHTML =
+        '<div class="weather-grid">' +
+            '<div class="weather-cell"><div class="w-lbl">Άνεμος</div>' +
+                '<div class="w-val wind">' + Math.round(w.wind_speed_10m) + ' kn</div>' +
+                '<div class="w-sub">' + windDir + ' · μποφόρ ' + beaufort + '</div></div>' +
+            '<div class="weather-cell"><div class="w-lbl">Ριπές</div>' +
+                '<div class="w-val wind">' + Math.round(w.wind_gusts_10m) + ' kn</div>' +
+                '<div class="w-sub">μέγιστο</div></div>' +
+            '<div class="weather-cell"><div class="w-lbl">Κύμα</div>' +
+                '<div class="w-val wave">' + (w.waveH != null ? w.waveH.toFixed(1) + ' μ' : '—') + '</div>' +
+                '<div class="w-sub">' + (w.wavePeriod != null ? 'περ. ' + Math.round(w.wavePeriod) + 's' : '') + '</div></div>' +
+            '<div class="weather-cell"><div class="w-lbl">Θερμοκρασία</div>' +
+                '<div class="w-val temp">' + Math.round(w.temperature_2m) + '°C</div>' +
+                '<div class="w-sub">' + wcEmoji + ' ' + wcText + '</div></div>' +
+        '</div>' +
+        '<div style="text-align:center;font-size:10px;color:var(--muted);margin-top:6px;">Ενημέρωση: ' +
+        new Date(weatherCacheTime).toLocaleTimeString('el-GR',{hour:'2-digit',minute:'2-digit'}) + '</div>';
+}
+
+function knotsToBeaufort(kn){
+    if (kn < 1) return 0; if (kn < 4) return 1; if (kn < 7) return 2;
+    if (kn < 11) return 3; if (kn < 17) return 4; if (kn < 22) return 5;
+    if (kn < 28) return 6; if (kn < 34) return 7; if (kn < 41) return 8;
+    if (kn < 48) return 9; if (kn < 56) return 10; if (kn < 64) return 11;
+    return 12;
+}
+function weatherCodeEmoji(c){
+    if (c==0) return '☀️';
+    if (c<=3) return '⛅';
+    if (c<=49) return '🌫️';
+    if (c<=69) return '🌧️';
+    if (c<=79) return '🌨️';
+    if (c<=99) return '⛈️';
+    return '🌤️';
+}
+function weatherCodeText(c){
+    if (c==0) return 'Αίθριος';
+    if (c<=3) return 'Συννεφιά';
+    if (c<=49) return 'Ομίχλη';
+    if (c<=69) return 'Βροχή';
+    if (c<=79) return 'Χιόνι';
+    if (c<=99) return 'Καταιγίδα';
+    return '—';
+}
+
+/* ════════════════════════════════════════════
+   ΣΕΛΗΝΗ + ΑΝΑΤΟΛΗ + SOLUNAR
+══════════════════════════════════════════════ */
+function moonPhase(date){
+    const y = date.getFullYear();
+    const m = date.getMonth() + 1;
+    const d = date.getDate();
+    let r = y % 100;
+    r %= 19;
+    if (r > 9) r -= 19;
+    r = ((r * 11) % 30) + (m < 3 ? m+2 : m) + d;
+    if (y < 2000) r -= 4; else r -= 8.3;
+    r = ((r % 30) + 30) % 30;
+    const phase = r / 29.53;
+    const illum = (1 - Math.cos(2 * Math.PI * phase)) / 2;
+    let emoji, name;
+    if (phase < 0.03 || phase > 0.97) { emoji='🌑'; name='Νέα Σελήνη'; }
+    else if (phase < 0.22) { emoji='🌒'; name='Αύξων μηνίσκος'; }
+    else if (phase < 0.28) { emoji='🌓'; name='Πρώτο τέταρτο'; }
+    else if (phase < 0.47) { emoji='🌔'; name='Αύξουσα Σελήνη'; }
+    else if (phase < 0.53) { emoji='🌕'; name='Πανσέληνος'; }
+    else if (phase < 0.72) { emoji='🌖'; name='Φθίνουσα Σελήνη'; }
+    else if (phase < 0.78) { emoji='🌗'; name='Τελευταίο τέταρτο'; }
+    else { emoji='🌘'; name='Φθίνων μηνίσκος'; }
+    return { emoji: emoji, name: name, illum: Math.round(illum*100), age: r };
+}
+
+function sunTimes(date, lat, lng){
+    const rad = Math.PI/180;
+    const dayOfYear = Math.floor((date - new Date(date.getFullYear(),0,0)) / 86400000);
+    const decl = -23.45 * Math.cos(rad * 360/365 * (dayOfYear+10));
+    const ha = Math.acos(
+        Math.max(-1, Math.min(1, -Math.tan(lat*rad) * Math.tan(decl*rad)))
+    ) * 180/Math.PI;
+    const tz = -date.getTimezoneOffset()/60;
+    const sunrise = 12 - ha/15 - lng/15 + tz;
+    const sunset  = 12 + ha/15 - lng/15 + tz;
+    return { sunrise: hoursToHM(sunrise), sunset: hoursToHM(sunset) };
+}
+function hoursToHM(h){
+    while (h<0) h+=24; while (h>=24) h-=24;
+    const H = Math.floor(h);
+    const M = Math.round((h-H)*60);
+    return (H<10?'0':'')+H + ':' + (M<10?'0':'')+M;
+}
+
+function solunarRating(date){
+    const m = moonPhase(date);
+    if (m.age < 2 || m.age > 28 || (m.age > 13 && m.age < 16)) return 'best';
+    if ((m.age > 5 && m.age < 9) || (m.age > 19 && m.age < 23)) return 'good';
+    return 'fair';
+}
+
+function renderMoonSection(){
+    const lat = lastPos ? lastPos.lat : 37.9480;
+    const lng = lastPos ? lastPos.lng : 23.4620;
+    const today = new Date();
+    const m = moonPhase(today);
+    const s = sunTimes(today, lat, lng);
+    const rating = solunarRating(today);
+    const map_r = { best:['sl-best','Άριστο','⭐⭐⭐'], good:['sl-good','Καλό','⭐⭐'], fair:['sl-fair','Μέτριο','⭐'] };
+    const r = map_r[rating];
+
+    document.getElementById('moon-content').innerHTML =
+        '<div class="moon-row">' +
+            '<div class="moon-emoji">'+m.emoji+'</div>' +
+            '<div class="moon-info"><b>'+m.name+'</b> · '+m.illum+'% φωτισμός<br>' +
+            '<small>Ηλικία σελήνης: '+Math.round(m.age)+' ημέρες</small></div>' +
+        '</div>' +
+        '<div class="moon-row">' +
+            '<div class="moon-emoji">🌅</div>' +
+            '<div class="moon-info"><b>Ανατολή ηλίου: '+s.sunrise+'</b><br>' +
+            '<small>Δύση ηλίου: '+s.sunset+'</small></div>' +
+        '</div>' +
+        '<div class="moon-row" style="display:block;">' +
+            '<small style="color:var(--muted);">Πρόβλεψη ψαρέματος (Solunar):</small>' +
+            '<div class="solunar-bar"><div class="solunar-cell '+r[0]+'">'+r[1]+'</div></div>' +
+            '<small style="color:var(--muted);font-size:10px;display:block;margin-top:4px;">'+r[2]+' Βάσει φάσης φεγγαριού</small>' +
+        '</div>';
+}
+
+/* ════════════════════════════════════════════
+   ΣΤΑΤΙΣΤΙΚΑ
+══════════════════════════════════════════════ */
+function renderStats(){
+    const swp = document.getElementById('stat-wp');
+    if (!swp) return;
+    swp.textContent = waypoints.length;
+    document.getElementById('stat-tr').textContent = allTracks.length;
+    let totalM = 0, totalSec = 0;
+    allTracks.forEach(t => {
+        totalM += t.distance || 0;
+        if (t.startTs && t.endTs) totalSec += (t.endTs - t.startTs) / 1000;
+    });
+    document.getElementById('stat-km').textContent = (totalM/1000).toFixed(1);
+    document.getElementById('stat-h').textContent = (totalSec/3600).toFixed(1);
+}
+
+/* ════════════════════════════════════════════
+   GPX / JSON / EMAIL EXPORT
+══════════════════════════════════════════════ */
+function buildGPX(){
+    const xml = ['<?xml version="1.0" encoding="UTF-8"?>'];
+    xml.push('<gpx version="1.1" creator="Psaroxartis" xmlns="http://www.topografix.com/GPX/1/1">');
+    waypoints.forEach(w => {
+        xml.push('  <wpt lat="'+w.lat+'" lon="'+w.lng+'">');
+        xml.push('    <name>'+escXML(w.name)+'</name>');
+        if (w.depth != null) xml.push('    <desc>Βάθος: '+Math.round(w.depth)+' μ</desc>');
+        xml.push('    <time>'+new Date(w.ts).toISOString()+'</time>');
+        xml.push('  </wpt>');
+    });
+    allTracks.forEach(t => {
+        if (!t.points || t.points.length < 2) return;
+        xml.push('  <trk>');
+        xml.push('    <name>Διαδρομή '+new Date(t.startTs).toLocaleString('el-GR')+'</name>');
+        xml.push('    <trkseg>');
+        t.points.forEach(p => {
+            xml.push('      <trkpt lat="'+p.lat+'" lon="'+p.lng+'"><time>'+new Date(p.ts).toISOString()+'</time></trkpt>');
+        });
+        xml.push('    </trkseg>');
+        xml.push('  </trk>');
+    });
+    xml.push('</gpx>');
+    return xml.join('\n');
+}
+function escXML(s){return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+function dateStr(){ return new Date().toISOString().slice(0,10); }
+function downloadFile(content, filename, type){
+    const blob = new Blob([content], {type:type});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a'); a.href = url; a.download = filename; a.click();
+    URL.revokeObjectURL(url);
+}
+function exportAllJSON(){
+    const data = JSON.stringify({ waypoints:waypoints, tracks:allTracks, exported: new Date().toISOString() }, null, 2);
+    downloadFile(data, 'psaroxartis_'+dateStr()+'.json', 'application/json');
+    showToast('📦 Αρχείο JSON αποθηκεύτηκε', true);
+}
+function exportAllGPX(){
+    if (!waypoints.length && !allTracks.length) { showToast('⚠️ Τίποτα για εξαγωγή'); return; }
+    downloadFile(buildGPX(), 'psaroxartis_'+dateStr()+'.gpx', 'application/gpx+xml');
+    showToast('🗺️ Αρχείο GPX αποθηκεύτηκε', true);
+}
+function emailBackup(){
+    const total = waypoints.length + allTracks.length;
+    if (!total) { showToast('⚠️ Τίποτα για backup'); return; }
+    const summary = 'ΨαροΧάρτης — Backup ' + dateStr() +
+        '\n\nΣημεία: ' + waypoints.length +
+        '\nΔιαδρομές: ' + allTracks.length +
+        '\n\n--- Σημεία ---\n' +
+        waypoints.map(function(w){ return w.name + ' @ ' + w.lat.toFixed(5) + ', ' + w.lng.toFixed(5) +
+            (w.depth != null ? ' (βάθος '+Math.round(w.depth)+'μ)' : ''); }).join('\n');
+    const subject = encodeURIComponent('ΨαροΧάρτης Backup ' + dateStr());
+    const body = encodeURIComponent(summary);
+    window.location.href = 'mailto:?subject=' + subject + '&body=' + body;
+}
+function exportWaypointsMenu(){
+    const choice = prompt('Επιλογές εξαγωγής:\n\n1 = Αρχείο JSON\n2 = Αρχείο GPX (Garmin/Earth)\n3 = Αποστολή με email\n\nΓράψε 1, 2 ή 3:');
+    if (choice === '1') exportAllJSON();
+    else if (choice === '2') exportAllGPX();
+    else if (choice === '3') emailBackup();
+}
+
+/* ════════════════════════════════════════════
+   ΦΩΤΟΓΡΑΦΙΕΣ
+══════════════════════════════════════════════ */
+let pendingPhoto = null;
+
+function openPhotoCamera(){
+    document.getElementById('photo-input').click();
+}
+function onPhotoChosen(e){
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = ev => {
+        const img = new Image();
+        img.onload = () => {
+            const max = 800;
+            const ratio = Math.min(max/img.width, max/img.height, 1);
+            const W = Math.round(img.width * ratio);
+            const H = Math.round(img.height * ratio);
+            const cv = document.createElement('canvas');
+            cv.width = W; cv.height = H;
+            cv.getContext('2d').drawImage(img, 0, 0, W, H);
+            pendingPhoto = cv.toDataURL('image/jpeg', 0.7);
+            document.getElementById('modal-photo-text').textContent = '✅ Φωτογραφία επιλέχθηκε (αλλαγή)';
+        };
+        img.src = ev.target.result;
+    };
+    reader.readAsDataURL(file);
+}
+
+/* ════════════════════════════════════════════
+   ΡΟΥΛΕΤΑ ΑΠΟΣΤΑΣΗΣ
+══════════════════════════════════════════════ */
+let rulerActive = false;
+let rulerPoints = [];
+let rulerLine = null;
+let rulerMarkers = [];
+
+function toggleRuler(){
+    if (rulerActive) stopRuler();
+    else startRuler();
+}
+function startRuler(){
+    rulerActive = true;
+    rulerPoints = [];
+    document.getElementById('btn-ruler').classList.add('active');
+    document.getElementById('ruler-info').classList.add('show');
+    document.getElementById('ruler-text').textContent = 'Πάτα 1ο σημείο στον χάρτη';
+    map.on('click', onRulerClick);
+    map.getContainer().style.cursor = 'crosshair';
+    showToast('📏 Μέτρηση: πάτα 2 σημεία');
+}
+function stopRuler(){
+    rulerActive = false;
+    rulerPoints = [];
+    if (rulerLine) { map.removeLayer(rulerLine); rulerLine = null; }
+    rulerMarkers.forEach(m => map.removeLayer(m));
+    rulerMarkers = [];
+    document.getElementById('btn-ruler').classList.remove('active');
+    document.getElementById('ruler-info').classList.remove('show');
+    map.off('click', onRulerClick);
+    map.getContainer().style.cursor = '';
+}
+function onRulerClick(e){
+    if (!rulerActive) return;
+    if (rulerPoints.length >= 2) {
+        rulerMarkers.forEach(m => map.removeLayer(m));
+        rulerMarkers = [];
+        if (rulerLine) { map.removeLayer(rulerLine); rulerLine = null; }
+        rulerPoints = [];
+    }
+    rulerPoints.push(e.latlng);
+    const m = L.circleMarker(e.latlng, {
+        radius:6, color:'#aaccdd', fillColor:'#aaccdd', fillOpacity:0.9, weight:2
+    }).addTo(map);
+    rulerMarkers.push(m);
+    if (rulerPoints.length === 1) {
+        document.getElementById('ruler-text').textContent = 'Πάτα 2ο σημείο';
+    } else {
+        rulerLine = L.polyline(rulerPoints, { color:'#aaccdd', weight:2.5, dashArray:'6 4' }).addTo(map);
+        const d = haversine({lat:rulerPoints[0].lat,lng:rulerPoints[0].lng}, {lat:rulerPoints[1].lat,lng:rulerPoints[1].lng});
+        const distStr = d < 1000 ? Math.round(d) + ' μ' : (d/1000).toFixed(2) + ' χλμ';
+        const nm = (d/1852).toFixed(2);
+        document.getElementById('ruler-text').textContent = '📏 ' + distStr + ' (' + nm + ' ν.μ.)';
+    }
+}
+
+/* ════════════════════════════════════════════
+   ΦΙΛΤΡΑ ΣΗΜΕΙΩΝ
+══════════════════════════════════════════════ */
+let curWpFilter = 'all';
+function setWpFilter(f){
+    curWpFilter = f;
+    document.querySelectorAll('.filter-chip').forEach(b => b.classList.remove('active'));
+    const target = document.querySelector('.filter-chip[data-filter="'+f+'"]');
+    if (target) target.classList.add('active');
+    renderWpList();
+}
+function filterWaypoints(){
+    const oneMonth = 30*24*60*60*1000;
+    const now = Date.now();
+    return waypoints.filter(w => {
+        if (curWpFilter === 'all') return true;
+        if (curWpFilter === 'aplus')  return w.fish === 'aplus';
+        if (curWpFilter === 'fish')   return w.fish === '1' || w.fish === 'aplus';
+        if (curWpFilter === 'anchor') return /⚓/.test(w.name);
+        if (curWpFilter === 'recent') return (now - w.ts) < oneMonth;
+        return true;
+    });
+}
+
+/* ════════════════════════════════════════════
+   OFFLINE / SERVICE WORKER
+══════════════════════════════════════════════ */
+let swRegistration = null;
+
+async function initServiceWorker(){
+    if (!('serviceWorker' in navigator)) {
+        console.warn('Service Worker not supported');
+        return;
+    }
+    try {
+        swRegistration = await navigator.serviceWorker.register('./sw.js');
+        console.log('SW registered');
+        navigator.serviceWorker.addEventListener('message', onSWMessage);
+        /* Wait until SW is controlling, then update count */
+        if (!navigator.serviceWorker.controller) {
+            await new Promise(r => {
+                navigator.serviceWorker.addEventListener('controllerchange', r, { once: true });
+                setTimeout(r, 2000);
+            });
+        }
+        updateTileCount();
+    } catch(err) {
+        console.error('SW registration failed:', err);
+    }
+}
+
+/* Wake Lock — κρατά την οθόνη ανοιχτή κατά τη λήψη */
+let wakeLock = null;
+async function requestWakeLock(){
+    try {
+        if ('wakeLock' in navigator) {
+            wakeLock = await navigator.wakeLock.request('screen');
+            console.log('Wake lock active');
+        }
+    } catch(e) { console.warn('Wake lock failed:', e); }
+}
+async function releaseWakeLock(){
+    if (wakeLock) { try { await wakeLock.release(); } catch(e){} wakeLock = null; }
+}
+
+function onSWMessage(e){
+    const data = e.data || {};
+    if (data.type === 'DOWNLOAD_PROGRESS') {
+        lastProgressTime = Date.now();
+        const pct = (data.done / data.total) * 100;
+        document.getElementById('dl-bar').style.width = pct + '%';
+        const mbApprox = (data.done * 0.012).toFixed(1);  // ~12KB per tile
+        document.getElementById('dl-status-text').textContent =
+            data.done + ' / ' + data.total + ' tiles · ~' + mbApprox + ' MB' +
+            (data.failed ? ' · ' + data.failed + ' απέτυχαν' : '');
+    }
+    else if (data.type === 'DOWNLOAD_COMPLETE') {
+        stopKeepAlive();
+        releaseWakeLock();
+        document.getElementById('dl-bar').style.width = '100%';
+        document.getElementById('dl-status-text').textContent =
+            '✅ Έτοιμο! ' + data.done + ' / ' + data.total + ' tiles αποθηκεύτηκαν';
+        document.getElementById('btn-download').disabled = false;
+        document.getElementById('btn-download').textContent = '⬇️ Λήψη χάρτη';
+        showToast('✅ Ο χάρτης κατέβηκε! Δουλεύει offline τώρα.', true);
+        setTimeout(()=>{
+            document.getElementById('dl-progress').classList.remove('show');
+            updateTileCount();
+        }, 3500);
+    }
+    else if (data.type === 'TILES_CLEARED') {
+        showToast('🗑️ Το cache διαγράφηκε');
+        updateTileCount();
+    }
+    else if (data.type === 'TILE_STATS') {
+        const el = document.getElementById('tile-count-status');
+        const line = document.getElementById('cache-status-line');
+        const mb = (data.count * 0.012).toFixed(1);
+        let msg, color;
+        if (data.count === 0) {
+            msg = '⚪ <b>Δεν έχει κατέβει χάρτης</b><br><small style="opacity:.8;">Πάτα <b>Λήψη χάρτη</b> για offline χρήση</small>';
+            color = '#ff9966';
+        } else if (data.count < 1000) {
+            msg = '🟡 <b>Μερική λήψη</b> · ' + data.count.toLocaleString('el-GR') + ' tiles (~' + mb + ' MB)<br><small style="opacity:.8;">Πάτα Λήψη ξανά για ολοκλήρωση</small>';
+            color = '#e8c44f';
+        } else if (data.count < 4000) {
+            msg = '🟢 <b>Καλή κάλυψη</b> · ' + data.count.toLocaleString('el-GR') + ' tiles (~' + mb + ' MB)<br><small style="opacity:.8;">Δουλεύει offline σε αρκετές περιοχές</small>';
+            color = '#88dd88';
+        } else {
+            msg = '✅ <b>Πλήρης λήψη — έτοιμος για offline!</b><br><small style="opacity:.8;">' + data.count.toLocaleString('el-GR') + ' tiles · ~' + mb + ' MB · μένει αποθηκευμένο μόνιμα</small>';
+            color = '#00e07a';
+        }
+        if (el)   { el.innerHTML = msg; el.style.color = color; }
+        if (line) { line.innerHTML = msg; line.style.color = color; }
+    }
+    else if (data.type === 'PONG') {
+        /* Keep-alive response from SW */
+    }
+}
+
+function updateTileCount(){
+    const el = document.getElementById('tile-count-status');
+    if (!el) return;
+    if (!navigator.serviceWorker.controller) {
+        el.innerHTML = '⚪ <b>Δεν έχει ξεκινήσει</b> — κάνε refresh τη σελίδα';
+        return;
+    }
+    navigator.serviceWorker.controller.postMessage({ type: 'TILE_STATS' });
+}
+
+/* ── Tile URL generator για ολόκληρο το Σαρωνικό ── */
+function lng2tx(lng, z){ return Math.floor((lng + 180) / 360 * Math.pow(2, z)); }
+function lat2ty(lat, z){
+    const lr = lat * Math.PI / 180;
+    return Math.floor((1 - Math.log(Math.tan(lr) + 1/Math.cos(lr)) / Math.PI) / 2 * Math.pow(2, z));
+}
+
+/* Saronic Gulf bounding box: roughly N=38.10, S=37.50, W=22.95, E=24.00 */
+const SARONIC_BOUNDS = { north: 38.10, south: 37.50, west: 22.95, east: 24.00 };
+
+function generateTileUrls(){
+    const urls = [];
+    /* Zoom levels 11-15 — αρκετά για πλοήγηση χωρίς να κατεβαίνουν Gigabytes */
+    for (let z = 11; z <= 15; z++) {
+        const txMin = lng2tx(SARONIC_BOUNDS.west,  z);
+        const txMax = lng2tx(SARONIC_BOUNDS.east,  z);
+        const tyMin = lat2ty(SARONIC_BOUNDS.north, z);  /* north has smaller ty */
+        const tyMax = lat2ty(SARONIC_BOUNDS.south, z);
+
+        for (let tx = txMin; tx <= txMax; tx++) {
+            for (let ty = tyMin; ty <= tyMax; ty++) {
+                /* Οδικός (OSM) (default layer) */
+                urls.push('https://tile.openstreetmap.org/' + z + '/' + tx + '/' + ty + '.png');
+                /* Ναυτικός (CartoDB) */
+                urls.push('https://a.basemaps.cartocdn.com/rastertiles/voyager/' + z + '/' + tx + '/' + ty + '.png');
+                /* OpenSeaMap nautical overlay (μέχρι zoom 15) */
+                urls.push('https://tiles.openseamap.org/seamark/' + z + '/' + tx + '/' + ty + '.png');
+                /* Terrarium for depth */
+                if (z <= 13) {
+                    urls.push('https://s3.amazonaws.com/elevation-tiles-prod/terrarium/' + z + '/' + tx + '/' + ty + '.png');
+                }
+            }
+        }
+    }
+    return urls;
+}
+
+let keepAliveTimer = null;
+let lastProgressTime = 0;
+let stuckCheckTimer = null;
+
+function startKeepAlive(){
+    /* Ping SW every 10 seconds to keep it from being killed */
+    if (keepAliveTimer) clearInterval(keepAliveTimer);
+    keepAliveTimer = setInterval(() => {
+        if (navigator.serviceWorker.controller) {
+            navigator.serviceWorker.controller.postMessage({ type: 'KEEP_ALIVE' });
+        }
+    }, 10000);
+}
+
+function stopKeepAlive(){
+    if (keepAliveTimer) { clearInterval(keepAliveTimer); keepAliveTimer = null; }
+    if (stuckCheckTimer) { clearInterval(stuckCheckTimer); stuckCheckTimer = null; }
+}
+
+async function downloadOfflineMap(){
+    if (!navigator.serviceWorker.controller) {
+        showToast('⚠️ Service Worker δεν είναι έτοιμος. Ξανά σε λίγο.');
+        return;
+    }
+    const urls = generateTileUrls();
+
+    if (!confirm(
+        'Πρόκειται να κατεβάσεις ~' + urls.length + ' tiles (≈30-50 MB).\n\n' +
+        '⚠️ Συμβουλές:\n' +
+        '• Συνδέσου σε WiFi\n' +
+        '• Κράτα την οθόνη ανοιχτή\n' +
+        '• Άσε την εφαρμογή ορατή (μην βγείς)\n\n' +
+        'Συνέχεια;'
+    )) return;
+
+    document.getElementById('dl-progress').classList.add('show');
+    document.getElementById('dl-bar').style.width = '0%';
+    document.getElementById('dl-status-text').textContent = 'Έναρξη λήψης ' + urls.length + ' tiles…';
+    document.getElementById('btn-download').disabled = true;
+    document.getElementById('btn-download').textContent = '⏳ Λήψη σε εξέλιξη…';
+
+    lastProgressTime = Date.now();
+    startKeepAlive();
+    requestWakeLock();
+
+    /* Stuck detector — αν δεν λάβουμε progress για 90 sec, ξαναξεκινάμε */
+    stuckCheckTimer = setInterval(() => {
+        const elapsed = Date.now() - lastProgressTime;
+        if (elapsed > 90000) {
+            console.warn('Download stuck — no progress for 90s, restarting');
+            document.getElementById('dl-status-text').textContent =
+                '⏳ Επανεκκίνηση λήψης…';
+            navigator.serviceWorker.controller.postMessage({
+                type: 'DOWNLOAD_TILES',
+                urls
+            });
+            lastProgressTime = Date.now();
+        }
+    }, 30000);
+
+    navigator.serviceWorker.controller.postMessage({
+        type: 'DOWNLOAD_TILES',
+        urls
+    });
+}
+
+function clearOfflineMap(){
+    if (!navigator.serviceWorker.controller) return;
+    if (!confirm('Διαγραφή όλων των αποθηκευμένων tiles του χάρτη;')) return;
+    navigator.serviceWorker.controller.postMessage({ type: 'CLEAR_TILES' });
+}
+
+/* ── Online/offline status indicator ── */
+function updateOnlineStatus(){
+    const el = document.getElementById('online-status');
+    const txt = document.getElementById('online-status-text');
+    if (navigator.onLine) {
+        el.className = 'offline-status online';
+        txt.textContent = '🌐 Συνδεδεμένος — όλα διαθέσιμα';
+    } else {
+        el.className = 'offline-status offline';
+        txt.textContent = '✈️ Εκτός σύνδεσης — χρήση αποθηκευμένων';
+    }
+}
+window.addEventListener('online',  updateOnlineStatus);
+window.addEventListener('offline', updateOnlineStatus);
+
+/* ════════════════════════════════════════════
+   INIT
+══════════════════════════════════════════════ */
+applyTheme(localStorage.getItem('fish_theme') || 'night');
+loadWP();
+loadTracks();
+showAllTracks();
+initServiceWorker();
+updateOnlineStatus();
+
+/* Auto-start GPS μετά από 600ms — δίνει χρόνο στον χάρτη να φορτώσει */
+setTimeout(startGPS, 600);
+
+/* Stop tracking on page unload to save it */
+window.addEventListener('beforeunload', () => {
+    if (isTracking) stopTracking();
+});
+</script>
+</body>
+</html>
